@@ -8,14 +8,43 @@ const home = await fs.mkdtemp(path.join(os.tmpdir(), 'elans-stack-'));
 process.env.DSH_HOME = home;
 after(() => fs.rm(home, { recursive: true, force: true }));
 const mod = await import('../plugins/elans-stack/index.js');
-let route;
-mod.apply({ effect: (f) => f(), tools: { register() {} }, webServer: { register: (d) => { route = d; } }, connection: { requestRejection: () => null } });
-const call = (body) => new Promise((resolve) => {
+function register(connection) {
+  let route;
+  mod.apply({ effect: (f) => f(), tools: { register() {} }, webServer: { register: (d) => { route = d; } }, connection });
+  return route;
+}
+
+async function request(route, body, peer) {
   const req = { method: 'POST', headers: {}, async *[Symbol.asyncIterator]() { yield JSON.stringify(body); } };
-  route.handler(req, { writeHead() {}, end: (t) => resolve(JSON.parse(t)) });
+  const reply = {};
+  await route.handler(req, {
+    writeHead(status) { reply.status = status; },
+    end(text) { reply.body = JSON.parse(text); },
+  }, peer);
+  return reply;
+}
+
+test('settings route accepts the authenticated peer supplied by newer DSH hosts', async () => {
+  const route = register({});
+  const body = { action: 'settings' };
+  assert.deepEqual(await request(route, body, { principal: { kind: 'owner' } }), {
+    status: 200, body: { ok: true, disabled: [] },
+  });
+  assert.deepEqual(await request(route, body), {
+    status: 401, body: { ok: false, error: 'unauthorized' },
+  });
+});
+
+test('settings route honors legacy host authentication rejections', async () => {
+  const route = register({ requestRejection: () => 403 });
+  assert.deepEqual(await request(route, { action: 'settings' }), {
+    status: 403, body: { ok: false, error: 'unauthorized' },
+  });
 });
 
 test('feature switches store a clean list and protect the overview and features tabs', async () => {
+  const route = register({ requestRejection: () => null });
+  const call = async (body) => (await request(route, body)).body;
   assert.deepEqual((await call({ action: 'settings' })).disabled, []);
   const r = await call({ action: 'set_disabled', disabled: ['market', 'card:weather', 'market', 'bad id!', 7] });
   assert.deepEqual(r.disabled, ['market', 'card:weather', '7']);

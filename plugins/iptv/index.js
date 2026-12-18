@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { once } from 'node:events';
-import { Store, dataFile, registerRoute, registerTool, errorText, uid, clip, lanRaw } from './common.js';
+import { Store, dataFile, registerRoute, registerTool, errorText, uid, clip, lanRaw, routeRejection } from './common.js';
 import { parseProxy, maskProxy, proxyRequest } from './proxy.js';
 import { Hub, startRemoteServer, lanAddresses, newKey } from './remote.js';
 import { qrPath } from './qr.js';
@@ -83,9 +83,9 @@ async function getText(url, { proxy, timeoutMs = 30000, maxBytes = PLAYLIST_BYTE
  * segments come back through this route too.
  */
 function registerGetRoutes(ctx, currentProxy) {
-  const reject = (req, res) => {
+  const reject = (req, res, peer) => {
     // The LAN host authenticates its own requests and marks them; everything else goes through the Harness fence.
-    const code = req.lanTrusted === true ? null : ctx.connection.requestRejection({ headers: req.headers });
+    const code = req.lanTrusted === true ? null : routeRejection(ctx, req, peer);
     const site = req.lanTrusted === true ? undefined : req.headers['sec-fetch-site'];
     if (code || site === 'cross-site') {
       res.writeHead(code || 403, { 'content-type': 'text/plain' });
@@ -103,8 +103,9 @@ function registerGetRoutes(ctx, currentProxy) {
   const hlsRoute = {
     kind: 'exact',
     path: ROUTE + '/hls.js',
-    async handler(req, res) {
-      if (reject(req, res)) return;
+    auth: 'required',
+    async handler(req, res, peer) {
+      if (reject(req, res, peer)) return;
       try {
         const body = await hlsSource();
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'private, max-age=86400', 'content-length': body.length });
@@ -121,8 +122,9 @@ function registerGetRoutes(ctx, currentProxy) {
   const streamRoute = {
     kind: 'exact',
     path: ROUTE + '/stream',
-    async handler(req, res) {
-      if (reject(req, res)) return;
+    auth: 'required',
+    async handler(req, res, peer) {
+      if (reject(req, res, peer)) return;
       const fail = (status, message) => {
         if (res.headersSent) { res.destroy(); return; }
         res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });

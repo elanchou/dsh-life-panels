@@ -1,4 +1,4 @@
-import { Store, dataFile, registerRoute, registerTool, lanRaw, clip, errorText } from './common.js';
+import { Store, dataFile, registerRoute, registerTool, lanRaw, clip, errorText, routeRejection } from './common.js';
 import { promises as fs } from 'node:fs';
 import https from 'node:https';
 import {
@@ -349,8 +349,9 @@ export function apply(ctx) {
   const asset = (name, type) => ({
     kind: 'exact',
     path: ROUTE + '/' + name,
-    async handler(req, res) {
-      const code = req.lanTrusted === true ? null : ctx.connection.requestRejection({ headers: req.headers });
+    auth: 'required',
+    async handler(req, res, peer) {
+      const code = req.lanTrusted === true ? null : routeRejection(ctx, req, peer);
       if (code || (req.lanTrusted !== true && req.headers['sec-fetch-site'] === 'cross-site')) { res.writeHead(code || 403, { 'content-type': 'text/plain' }); res.end('forbidden'); return; }
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain', allow: 'GET, HEAD' }); res.end('GET only'); return; }
       try {

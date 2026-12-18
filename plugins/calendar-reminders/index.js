@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { merge3, withFileLock } from './merge.js';
-import { lanExpose, exposeTool } from './common.js';
+import { lanExpose, exposeTool, routeRejection } from './common.js';
 
 export const inject = ['tools', 'webServer', 'connection'];
 
@@ -245,12 +245,13 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: ROUTE,
-    async handler(req, res) {
+    auth: 'required',
+    async handler(req, res, peer) {
       const send = (status, body) => {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(JSON.stringify(body));
       };
-      const rejection = ctx.connection.requestRejection({ headers: req.headers });
+      const rejection = routeRejection(ctx, req, peer);
       if (rejection) return send(rejection, { ok: false, error: 'unauthorized' });
       if (req.method !== 'POST') return send(405, { ok: false, error: 'POST only' });
       try {

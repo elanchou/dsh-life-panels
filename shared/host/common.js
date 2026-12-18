@@ -124,17 +124,26 @@ export function exposeTool(ctx, definition, run, label) {
   }, label + ': external tool');
 }
 
+/** Newer hosts pass an authenticated peer. Older hosts require a check in the handler. */
+export function routeRejection(ctx, req, peer) {
+  if (typeof ctx.connection.requestRejection === 'function') {
+    return ctx.connection.requestRejection({ headers: req.headers });
+  }
+  return peer ? null : 401;
+}
+
 /** Authenticated JSON POST route used by the plugin's own Web UI. */
 export function registerRoute(ctx, routePath, run, label) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: routePath,
-    async handler(req, res) {
+    auth: 'required',
+    async handler(req, res, peer) {
       const send = (status, body) => {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(JSON.stringify(body));
       };
-      const rejection = ctx.connection.requestRejection({ headers: req.headers });
+      const rejection = routeRejection(ctx, req, peer);
       if (rejection) return send(rejection, { ok: false, error: 'unauthorized' });
       if (req.method !== 'POST') return send(405, { ok: false, error: 'POST only' });
       try {
