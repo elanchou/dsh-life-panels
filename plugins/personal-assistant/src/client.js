@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const dict = {
       en: {
         panel: 'Personal Assistant', tab: 'Assistant', title: 'Lucy', subtitle: 'Call the Telegram account, talk it through, hang up. The to-dos land here and DSH gets to work.',
+        dotSubtitle: 'Call Lucy on Telegram to talk to your ChatGPT Dot through this Mac.',
         online: 'Voice online', offline: 'Voice offline', starting: 'Starting',
         tab_board: 'Board', tab_calls: 'Calls', tab_system: 'System',
         col_running: 'In progress', col_waiting: 'Needs you', col_done: 'Done', col_failed: 'Stopped',
@@ -33,6 +34,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         panel: '私人助理', tab: '语音助手', title: 'Lucy', subtitle: '给 Telegram 小号打电话，把事情说完就挂断。待办会出现在这里，DSH 随即开始处理。',
+        dotSubtitle: '在 Telegram 给 Lucy 打电话，通过这台 Mac 和你的 ChatGPT Dot 通话。',
         online: '语音在线', offline: '语音离线', starting: '启动中',
         tab_board: '任务看板', tab_calls: '通话', tab_system: '系统',
         col_running: '进行中', col_waiting: '等你确认', col_done: '已完成', col_failed: '未完成',
@@ -244,6 +246,7 @@ window.__ModuleLoader__.load({
         { key: 'allowedCallers', type: 'list', zh: ['允许的 Telegram 用户 ID', '每行一个。只有这些人能打进来，也只会打给他们。留空则拒绝所有来电，并关闭主动来电。'], en: ['Allowed Telegram user ids', 'One per line. Only these people can call in or be called. Empty rejects every call and turns outgoing calls off.'] },
         { key: 'callbackUser', type: 'text', zh: ['主动来电打给', '填上面列表中的一个 ID。留空则打给列表第一个。'], en: ['Call back', 'One of the ids above. Empty uses the first one.'] },
         { key: 'assistantName', type: 'text', zh: ['助理名字', '通话中她对自己的称呼。'], en: ['Assistant name', 'How she refers to herself on calls.'] },
+        { key: 'incomingVoice', type: 'select', options: ['lucy', 'dot'], zh: ['我的来电接到', 'Dot 使用这台 Mac 上单独登录的 Chrome。只接通「主动来电打给」设置的 Telegram 账号。'], en: ['Route my incoming calls to', 'Dot uses a dedicated Chrome sign-in on this Mac. Applies to the Telegram account in Call back.'] },
         { key: 'language', type: 'select', options: ['zh', 'en'], zh: ['通话语言', '决定语音识别、发音和说话风格。'], en: ['Conversation language', 'Sets speech recognition, voice and persona.'] },
         { key: 'extraInstructions', type: 'area', zh: ['额外要求', '追加到助理提示词末尾，比如称呼、口头禅、禁忌话题。'], en: ['Extra instructions', 'Appended to the assistant prompt: how to address you, tone, topics to avoid.'] },
       ] },
@@ -291,7 +294,7 @@ window.__ModuleLoader__.load({
         input = h('textarea', { id, className: 'lkt-ta', value: value == null ? '' : value, onChange: (e) => set(f.key, e.target.value), spellCheck: false });
       } else if (f.type === 'select') {
         input = h('select', { id, className: 'lkt-sel', value, onChange: (e) => set(f.key, e.target.value) },
-          f.options.map((o) => h('option', { key: o, value: o }, o === 'zh' ? '中文' : 'English')));
+          f.options.map((o) => h('option', { key: o, value: o }, { zh: '中文', en: 'English', lucy: 'Lucy', dot: 'ChatGPT Dot' }[o] ?? o)));
       } else if (f.type === 'multi') {
         input = h('div', { className: 'lkt-checks', role: 'group', 'aria-labelledby': id }, f.options.map((o) => h('label', { key: o },
           h('input', { type: 'checkbox', checked: (value || []).includes(o), onChange: (e) => set(f.key, e.target.checked ? [...(value || []), o] : (value || []).filter((x) => x !== o)) }),
@@ -371,7 +374,7 @@ window.__ModuleLoader__.load({
           h('h3', null, t('calls_active')),
           data.activeCalls.length === 0 ? h('div', { className: 'lkt-none' }, t('calls_none'))
             : data.activeCalls.map((call, i) => h(Row, { key: i, label: call.from + ' · ' + new Date(call.startedAt).toLocaleTimeString() },
-              call.hasSession ? t('session') : t('waiting')))),
+              call.voice === 'dot' ? 'ChatGPT Dot' : call.hasSession ? t('session') : t('waiting')))),
         h('div', { className: 'lkt-sec' },
           h('h3', null, t('events')),
           data.events.length === 0 ? h('div', { className: 'lkt-none' }, t('noEvents'))
@@ -456,7 +459,7 @@ window.__ModuleLoader__.load({
         h('style', null, CSS + SETTINGS_CSS),
         h('div', { className: 'lkt-wrap' },
           h('header', { className: 'lkt-head' },
-            h('div', null, h('h2', { className: 'lkt-title' }, (data && data.assistantName) || t('title')), h('p', { className: 'lkt-sub' }, t('subtitle'))),
+            h('div', null, h('h2', { className: 'lkt-title' }, (data && data.assistantName) || t('title')), h('p', { className: 'lkt-sub' }, t(data?.incomingVoice === 'dot' ? 'dotSubtitle' : 'subtitle'))),
             h('div', { className: 'lkt-actions' },
               h(CallMe, { t, data: online ? data : data && { ...data, outbound: { ...data.outbound, target: 'missing' } }, refresh: refreshStatus }),
               data ? h('span', { className: 'lkt-pill' },

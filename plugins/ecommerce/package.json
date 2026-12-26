@@ -1,6 +1,6 @@
 {
   "name": "@local/ecommerce",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Cross-border e-commerce back office: products with real landed cost, per-market listing profit, orders with their own cost and exchange rate, supplier purchases that restock, profit and loss, and restock advice from the real sales rate.",
   "private": true,
   "license": "MIT",

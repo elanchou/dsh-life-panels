@@ -51,6 +51,19 @@ You <-> Telegram call <-> gateway (py-tgcalls) <-> LiveKit room <-> voice agent 
 - **Call out.** Press **Call me** on the board, or let task events trigger it (`callOn`). The briefing covers the tasks that triggered the call and the current board. If you answer a task that was waiting, the assistant passes your answer to that session.
 - **After the call.** Hang up and the to-dos appear as a task within seconds.
 
+### Receive a Telegram call on ChatGPT Dot
+
+On a Mac with Google Chrome, save **Route my incoming calls to → ChatGPT Dot** in Lucy's settings. The gateway installs its browser dependency. After it starts, run the one-time setup:
+
+```sh
+cd "${DSH_HOME:-$HOME/.dsh}/personal-assistant/worker"
+.venv/bin/python dot_voice.py --setup
+```
+
+Sign in to ChatGPT in the dedicated Chrome window and open your Dot. Then call Lucy's Telegram account from the Telegram account configured under **Call back**. Lucy answers when the Dot call is ready. Hanging up on either side ends the call. The Mac must be awake and running DSH. Restore **Lucy** in settings to return your incoming calls to the DSH voice agent.
+
+The bridge opens the Dot's normal call UI and exchanges audio directly with the Telegram gateway. The dedicated Chrome profile stays on this Mac. These calls use the Dot's conversation and activity history. Check Lucy's System tab if Chrome needs you to sign in again.
+
 ## Settings
 
 | Setting | Default | Meaning |

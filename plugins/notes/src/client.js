@@ -12,24 +12,24 @@ window.__ModuleLoader__.load({
 
     const zh = {
       dateLocale: 'zh-CN', panel: '笔记', title: '笔记',
-      newNote: '新建', search: '搜索笔记', all: '全部', pinned: '置顶', untitled: '无标题',
-      pin: '置顶', unpin: '取消置顶', del: '删除', confirmDel: '确定删除这条笔记？', cancel: '取消', copy: '复制', copied: '已复制',
+      newNote: '新建', search: '搜索笔记', all: '全部', untitled: '无标题',
+      pin: '置顶', unpin: '取消置顶', del: '删除', confirmDel: '确定删除这条笔记？', cancel: '取消', copy: '复制', copied: '已复制', emptyPreview: '还没有内容',
       edit: '编辑', preview: '预览', split: '对照', titlePh: '标题', bodyPh: '开始写…\n\n支持 Markdown：# 标题、**加粗**、- 列表、- [ ] 待办、`代码`、[链接](https://…)\n用 #标签 归类',
       saving: '保存中…', saved: '已保存', unsaved: '未保存', saveFailed: '保存失败：{error}',
       emptyList: '还没有笔记', emptyFilter: '没有匹配的笔记', pick: '选一条笔记，或新建一条',
       tasks: '{done}/{total} 项完成', words: '{n} 字', back: '返回列表', tagPh: '加标签，回车确认',
-      loadFailed: '加载失败：{error}', retry: '重试', hint: '在对话里说“记一下：下周三交材料”，我会直接存进来',
+      loadFailed: '加载失败：{error}', retry: '重试',
       justNow: '刚刚', minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前',
     };
     const en = {
       dateLocale: 'en-US', panel: 'Notes', title: 'Notes',
-      newNote: 'New', search: 'Search notes', all: 'All', pinned: 'Pinned', untitled: 'Untitled',
-      pin: 'Pin', unpin: 'Unpin', del: 'Delete', confirmDel: 'Delete this note?', cancel: 'Cancel', copy: 'Copy', copied: 'Copied',
+      newNote: 'New', search: 'Search notes', all: 'All', untitled: 'Untitled',
+      pin: 'Pin', unpin: 'Unpin', del: 'Delete', confirmDel: 'Delete this note?', cancel: 'Cancel', copy: 'Copy', copied: 'Copied', emptyPreview: 'Nothing here yet',
       edit: 'Edit', preview: 'Preview', split: 'Split', titlePh: 'Title', bodyPh: 'Start writing…\n\nMarkdown works: # heading, **bold**, - list, - [ ] to-do, `code`, [link](https://…)\nUse #tags to organise',
       saving: 'Saving…', saved: 'Saved', unsaved: 'Unsaved', saveFailed: 'Could not save: {error}',
       emptyList: 'No notes yet', emptyFilter: 'No matching notes', pick: 'Pick a note, or start a new one',
       tasks: '{done}/{total} done', words: '{n} chars', back: 'Back to list', tagPh: 'Add a tag, Enter to confirm',
-      loadFailed: 'Failed to load: {error}', retry: 'Retry', hint: 'Say “Note down: documents due next Wednesday” in chat and it lands here',
+      loadFailed: 'Failed to load: {error}', retry: 'Retry',
       justNow: 'just now', minutesAgo: '{n}m ago', hoursAgo: '{n}h ago', daysAgo: '{n}d ago',
     };
 
@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
       return rest.join('  ').slice(0, 120);
     };
     const MODE_KEY = 'notes.mode';
-    const readMode = () => { try { const m = localStorage.getItem(MODE_KEY); return m === 'edit' || m === 'preview' || m === 'split' ? m : 'split'; } catch { return 'split'; } };
+    const readMode = () => { try { const m = localStorage.getItem(MODE_KEY); return m === 'edit' || m === 'preview' || m === 'split' ? m : 'edit'; } catch { return 'edit'; } };
 
     /** Insert Markdown around the selection, or prefix the current lines. */
     function applyFormat(el, kind) {
@@ -260,7 +260,7 @@ window.__ModuleLoader__.load({
         ref: ta, className: 'nt-ta', value: body, placeholder: t('bodyPh'), 'aria-label': t('edit'), spellCheck: false,
         onChange: (e) => setBodyAnd(e.target.value), onKeyDown, onBlur: () => flush(),
       });
-      const preview = h('div', { className: 'nt-preview' }, body.trim() ? h(Markdown, { text: body, onCheck: tick, onTag }) : h('p', { className: 'lp-muted' }, t('pick')));
+      const preview = h('div', { className: 'nt-preview' }, body.trim() ? h(Markdown, { text: body, onCheck: tick, onTag }) : h('p', { className: 'lp-muted' }, t('emptyPreview')));
       return h('div', { className: 'nt-editor' },
         h('div', { className: 'nt-ed-bar' },
           narrow ? h('button', { type: 'button', className: 'lp-round', onClick: () => { flush(); onBack(); }, 'aria-label': t('back'), title: t('back') }, h(Icon, { name: 'left', size: 16 })) : null,
@@ -293,7 +293,7 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       const t = props.t || ((k) => k);
-      const [data, setData] = useState(null);
+      const [data, setData] = useKept('notes.data', null);
       const [error, setError] = useState(null);
       const [query, setQuery] = useState('');
       const [tag, setTag] = useState('');
@@ -328,14 +328,19 @@ window.__ModuleLoader__.load({
         return { ...d, items: [row, ...rest].sort((a, b) => (a.pinned === b.pinned ? String(b.updatedAt).localeCompare(String(a.updatedAt)) : a.pinned ? -1 : 1)) };
       });
       const onCreated = (n) => { setOpenNote(n); patch(n); load(); };
-      const onDeleted = () => { setOpenNote(null); setEditorKey(''); setShowEditor(false); load(); };
+      const onDeleted = (id) => {
+        picked.current = false;
+        setData((d) => (d ? { ...d, items: d.items.filter((x) => x.id !== id), total: Math.max(0, d.total - (id ? 1 : 0)) } : d));
+        setOpenNote(null); setEditorKey(''); setShowEditor(false); load();
+      };
+      const picked = useRef(false);
 
       // Pick the first note once, so the editor is not empty on arrival.
-      const picked = useRef(false);
       useEffect(() => {
         if (picked.current || !data || openNote) return;
         picked.current = true;
-        if (!narrow && data.items.length) open(data.items[0].id);
+        if (narrow) return;
+        if (data.items.length) open(data.items[0].id); else create(); // an empty notebook starts with a page to write on
       }, [data, openNote, narrow, open]);
 
       const items = (data && data.items) || [];
@@ -343,8 +348,8 @@ window.__ModuleLoader__.load({
       const activeId = openNote && openNote.id;
       const list = h('aside', { className: 'nt-side' },
         h('div', { className: 'nt-side-head' },
-          h('h1', { className: 'nt-h1' }, t('title'), data ? h('span', { className: 'lp-muted' }, data.total) : null),
-          h('button', { type: 'button', className: 'lp-primary nt-new', onClick: create }, h(Icon, { name: 'plus', size: 14 }), t('newNote'))),
+          h('h1', { className: 'lp-title' }, t('title')),
+          h('button', { type: 'button', className: 'lp-ghost nt-new', onClick: create }, h(Icon, { name: 'plus', size: 14 }), t('newNote'))),
         h('label', { className: 'lp-field nt-search' }, h(Icon, { name: 'search', size: 14 }),
           h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') })),
         tags.length ? h('div', { className: 'nt-chips' },
@@ -352,8 +357,7 @@ window.__ModuleLoader__.load({
           tags.map((x) => h('button', { key: x.name, type: 'button', className: 'nt-chip' + (tag === x.name ? ' is-active' : ''), onClick: () => setTag(tag === x.name ? '' : x.name) }, '#' + x.name, h('i', null, x.count)))) : null,
         !data ? h('div', { className: 'nt-skels' }, [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'lp-skel', style: { height: 64, borderRadius: 12 } })))
           : !items.length ? h('div', { className: 'nt-empty lp-muted' }, query || tag ? t('emptyFilter') : t('emptyList'))
-            : h('ul', { className: 'nt-rows' }, items.map((n) => h(NoteRow, { key: n.id, t, note: n, active: n.id === activeId, onPick: open }))),
-        h('p', { className: 'lp-hint nt-hint' }, h(Icon, { name: 'sparkle', size: 13 }), t('hint')));
+            : h('ul', { className: 'nt-rows' }, items.map((n) => h(NoteRow, { key: n.id, t, note: n, active: n.id === activeId, onPick: open }))));
       const editor = openNote
         ? h(Editor, { key: editorKey, t, note: openNote, narrow, onSaved: patch, onCreated, onDeleted, onBack: () => { setShowEditor(false); load(); }, onTag: (x) => setTag(x), onError: setError })
         : h('div', { className: 'nt-pick lp-muted' }, h(Icon, { name: 'note', size: 28 }), h('span', null, t('pick')), h('button', { type: 'button', className: 'lp-ghost', onClick: create }, h(Icon, { name: 'plus', size: 14 }), t('newNote')));
@@ -366,14 +370,12 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '.nt-root{--lp-amb-a:var(' + WARN + ');--lp-amb-b:var(' + BRAND + ');--lp-amb-c:var(' + OK + ');overflow:hidden;display:flex;flex-direction:column}',
+      '.nt-root{overflow:hidden;display:flex;flex-direction:column}',
       '.nt-err{padding:12px 16px 0}',
       '.nt-shell{flex:1;min-height:0;display:flex}',
-      '.nt-side{flex:none;width:300px;display:flex;flex-direction:column;gap:10px;padding:18px 12px 12px 18px;border-right:1px solid var(--lp-glass-edge);min-height:0}',
+      '.nt-side{flex:none;width:280px;display:flex;flex-direction:column;gap:10px;padding:18px 14px 12px 28px;border-right:1px solid var(--lp-glass-edge);min-height:0}',
       '.nt-root.is-narrow .nt-side{width:auto;flex:1;border-right:0;padding:16px}',
       '.nt-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}',
-      '.nt-h1{margin:0;font-size:20px;font-weight:700;display:flex;align-items:baseline;gap:8px}',
-      '.nt-h1 .lp-muted{font-size:13px;font-weight:500}',
       '.nt-new{height:30px;padding:0 12px}',
       '.nt-search{width:100%;box-sizing:border-box}',
       '.nt-search input{flex:1;width:100%}',
@@ -386,9 +388,9 @@ window.__ModuleLoader__.load({
       '.nt-rows{list-style:none;margin:0 -4px 0 0;padding:0 4px 0 0;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}',
       '.nt-skels{display:flex;flex-direction:column;gap:6px}',
       '.nt-empty{padding:20px 4px;font-size:13px}',
-      '.nt-row{width:100%;display:flex;flex-direction:column;gap:3px;padding:10px 10px;border:0;border-radius:12px;background:transparent;color:inherit;text-align:left;cursor:pointer}',
+      '.nt-row{width:100%;display:flex;flex-direction:column;gap:2px;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer}',
       '.nt-row:hover{' + GLASS_SOFT + '}',
-      '.nt-row.is-active{background:' + tint(BRAND, 12) + '}',
+      '.nt-row.is-active{background:' + tint('--dsw-alias-label-primary', 8) + '}',
       '.nt-row:focus-visible{outline:2px solid var(' + BRAND + ');outline-offset:-2px}',
       '.nt-row-top{display:flex;align-items:center;gap:6px;min-width:0}',
       '.nt-row-top b{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -397,16 +399,15 @@ window.__ModuleLoader__.load({
       '.nt-row-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:' + FG2 + ';overflow:hidden;white-space:nowrap}',
       '.nt-row-tasks{display:inline-flex;align-items:center;gap:2px}',
       '.nt-row-tasks.is-done{color:var(' + OK + ')}',
-      '.nt-row-tag{color:var(' + BRAND + ')}',
-      '.nt-hint{margin:0;font-size:11.5px;flex:none}',
+      '.nt-row-tag{color:' + FG2 + '}',
       '.nt-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}',
       '.nt-pick{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:13px}',
-      '.nt-editor{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 22px 10px}',
+      '.nt-editor{flex:1;min-height:0;width:100%;max-width:980px;display:flex;flex-direction:column;padding:16px 36px 12px}',
       '.nt-root.is-narrow .nt-editor{padding:10px 14px}',
-      '.nt-ed-bar{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--lp-glass-edge)}',
+      '.nt-ed-bar{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
       '.nt-seg{display:inline-flex;padding:2px;border-radius:9px;' + GLASS_SOFT + '}',
       '.nt-seg-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:' + FG2 + ';font-size:12px;cursor:pointer}',
-      '.nt-seg-btn.is-on{background:var(--dsw-alias-bg-layer-1);color:' + FG + ';box-shadow:0 1px 2px rgba(0,0,0,.12)}',
+      '.nt-seg-btn.is-on{background:var(--lp-seg);color:' + FG + ';box-shadow:0 1px 2px rgba(0,0,0,.08)}',
       '.nt-root.is-narrow .nt-seg-btn span{display:none}',
       '.nt-fmt{display:inline-flex;gap:2px}',
       '.nt-fmt-btn{min-width:28px;height:28px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:' + FG2 + ';font-size:13px;font-weight:600;cursor:pointer}',
@@ -420,10 +421,10 @@ window.__ModuleLoader__.load({
       '.nt-ed-actions .lp-round.is-on{color:var(' + WARN + ')}',
       '.nt-confirm{flex:none;display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 12px;border-radius:10px;background:' + tint(ERR, 10) + ';font-size:13px}',
       '.nt-danger{background:var(' + ERR + ') !important;color:#fff !important}',
-      '.nt-title{flex:none;margin-top:14px;border:0;outline:0;background:transparent;color:' + FG + ';font:inherit;font-size:22px;font-weight:700;padding:2px 0}',
+      '.nt-title{flex:none;margin-top:18px;border:0;outline:0;background:transparent;color:' + FG + ';font-size:26px;line-height:36px;font-weight:650;letter-spacing:-.01em;padding:0}',
       '.nt-title::placeholder{color:' + FG2 + ';opacity:.6}',
       '.nt-tagbar{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px}',
-      '.nt-chip-tag{display:inline-flex;align-items:center;gap:2px;padding:1px 4px 1px 8px;border-radius:999px;background:' + tint(BRAND, 12) + ';color:var(' + BRAND + ');font-size:12px}',
+      '.nt-chip-tag{display:inline-flex;align-items:center;gap:2px;padding:1px 4px 1px 8px;border-radius:6px;' + GLASS_SOFT + ';color:' + FG2 + ';font-size:12.5px}',
       '.nt-chip-tag.is-inline{padding-right:8px}',
       '.nt-chip-tag button{border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 3px;border-radius:50%}',
       '.nt-tag-in{flex:1;min-width:120px;border:0;outline:0;background:transparent;color:' + FG + ';font:inherit;font-size:12.5px;padding:3px 0}',
@@ -431,11 +432,11 @@ window.__ModuleLoader__.load({
       '.nt-body{flex:1;min-height:0;display:flex;gap:18px}',
       '.nt-body.is-split > .nt-pane{flex:1;min-width:0;display:flex;flex-direction:column}',
       '.nt-body.is-split > .nt-pane + .nt-pane{border-left:1px solid var(--lp-glass-edge);padding-left:18px}',
-      '.nt-ta{flex:1;width:100%;min-height:240px;box-sizing:border-box;resize:none;border:0;outline:0;background:transparent;color:' + FG + ';font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;line-height:22px;tab-size:2}',
-      '.nt-ta::placeholder{color:' + FG2 + ';opacity:.7;font-family:-apple-system,system-ui,sans-serif}',
+      '.nt-ta{flex:1;width:100%;min-height:240px;resize:none;border:0;outline:0;background:transparent;color:' + FG + ';font-size:15px;line-height:26px;tab-size:2}',
+      '.nt-ta::placeholder{color:' + FG2 + '}',
       '.nt-preview{flex:1;min-height:0;overflow-y:auto;padding-right:4px}',
       '.nt-body.is-edit > .nt-ta,.nt-body.is-preview > .nt-preview{flex:1}',
-      '.nt-ed-foot{flex:none;display:flex;gap:14px;padding-top:8px;border-top:1px solid var(--lp-glass-edge);font-size:11.5px;font-variant-numeric:tabular-nums}',
+      '.nt-ed-foot{flex:none;display:flex;gap:14px;padding-top:8px;font-size:12px;font-variant-numeric:tabular-nums}',
     ].join('');
 
     return {

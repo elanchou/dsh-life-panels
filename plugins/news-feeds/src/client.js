@@ -10,60 +10,66 @@ window.__ModuleLoader__.load({
     const READING_API = '/plugin-api/reading-list';
 
     const zh = {
-      dateLocale: 'zh-CN', panel: '新闻', title: '新闻速览',
+      dateLocale: 'zh-CN', panel: '新闻', title: '新闻', sources: '来源', gToday: '今天', gYesterday: '昨天', gWeek: '这一周', gEarlier: '更早', points: '{n} 分', comments: '{n} 条评论', showMore: '再显示 {n} 条',
       catAll: '全部', cat_tech: '科技', cat_business: '财经', cat_world: '国际', cat_other: '其他',
       search: '搜索标题或摘要', refresh: '刷新', refreshing: '刷新中', manage: '订阅源',
-      updated: '更新于 {time}', statItems: '条资讯', statSources: '个来源', statFailed: '源失败',
+      updated: '更新于 {time}',
       justNow: '刚刚', minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前',
-      open: '打开原文', save: '稍后读', saved: '已存入', saveFailed: '保存失败：{error}',
-      readingMissing: '需要先安装“阅读”插件', empty: '没有匹配的资讯', loading: '正在获取资讯…',
+      save: '稍后读', saved: '已存入', saveFailed: '保存失败：{error}',
+      readingMissing: '需要先安装“阅读”插件', empty: '没有匹配的资讯',
       loadFailed: '加载失败：{error}', retry: '重试', allSources: '全部来源',
       feedsTitle: '订阅源', addFeed: '添加', feedUrl: 'RSS / Atom 地址', feedName: '名称（可选）',
       remove: '删除', enabled: '启用', failed: '获取失败', items: '{n} 条', close: '收起',
       adding: '添加中…', added: '已添加 {title}',
-      hint: '可以在对话里说“总结今天的科技头条”',
     };
     const en = {
-      dateLocale: 'en-US', panel: 'News', title: 'News Brief',
+      dateLocale: 'en-US', panel: 'News', title: 'News', sources: 'Sources', gToday: 'Today', gYesterday: 'Yesterday', gWeek: 'This week', gEarlier: 'Earlier', points: '{n} points', comments: '{n} comments', showMore: 'Show {n} more',
       catAll: 'All', cat_tech: 'Tech', cat_business: 'Business', cat_world: 'World', cat_other: 'Other',
       search: 'Search titles or summaries', refresh: 'Refresh', refreshing: 'Refreshing', manage: 'Feeds',
-      updated: 'Updated {time}', statItems: 'stories', statSources: 'sources', statFailed: 'failing',
+      updated: 'Updated {time}',
       justNow: 'just now', minutesAgo: '{n}m ago', hoursAgo: '{n}h ago', daysAgo: '{n}d ago',
-      open: 'Open article', save: 'Read later', saved: 'Saved', saveFailed: 'Save failed: {error}',
-      readingMissing: 'Install the Reading plugin first', empty: 'No matching stories', loading: 'Fetching stories…',
+      save: 'Read later', saved: 'Saved', saveFailed: 'Save failed: {error}',
+      readingMissing: 'Install the Reading plugin first', empty: 'No matching stories',
       loadFailed: 'Failed to load: {error}', retry: 'Retry', allSources: 'All sources',
       feedsTitle: 'Feeds', addFeed: 'Add', feedUrl: 'RSS / Atom URL', feedName: 'Name (optional)',
       remove: 'Remove', enabled: 'Enabled', failed: 'Failed', items: '{n} items', close: 'Done',
       adding: 'Adding…', added: 'Added {title}',
-      hint: 'Ask in chat: “Summarize today’s tech headlines”',
     };
     const CATS = ['tech', 'business', 'world', 'other'];
 
+    /** Some feeds put bookkeeping where the summary belongs. Hacker News: keep the score, drop the addresses. */
+    function gist(item) {
+      // Agency style openings ("IT之家 12 月 26 日消息，") say what the line below already says.
+      const text = String(item.summary || '').trim().replace(/^\S{2,12}\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?:消息|讯|电)[，,]\s*/, '');
+      if (!/^Article URL:|Comments URL:/.test(text)) return { text: text === item.title ? '' : text };
+      const n = (re) => { const m = re.exec(text); return m ? Number(m[1]) : null; };
+      const link = /Comments URL:\s*(https?:\/\/\S+)/.exec(text);
+      return { text: '', points: n(/Points:\s*(\d+)/), comments: n(/# Comments:\s*(\d+)/), link: link ? link[1] : null };
+    }
+    const READ_LS = 'news-feeds.read';
+    const readIds = () => { try { const l = JSON.parse(localStorage.getItem(READ_LS) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+    const dayGroup = (iso) => { const d = iso ? dayDiff(todayStr(), ymd(new Date(iso))) : 99; return d <= 0 ? 'gToday' : d === 1 ? 'gYesterday' : d < 7 ? 'gWeek' : 'gEarlier'; };
+
+    function Pic(props) {
+      const [bad, setBad] = useState(false);
+      return bad ? null : h('img', { className: props.className, src: props.src, alt: '', referrerPolicy: 'no-referrer', onError: () => setBad(true) });
+    }
+
     function Story(props) {
-      const { item, t, lead, onSave, saved } = props;
-      const meta = h('div', { className: 'nf-meta' },
-        h('span', { className: 'nf-source' }, item.source),
-        item.publishedAt ? h('span', null, ago(item.publishedAt, t)) : null,
-      );
-      const actions = h('div', { className: 'nf-actions' },
-        h('button', {
-          type: 'button', className: 'lp-round lp-round-sm' + (saved ? ' is-on' : ''), title: saved ? t('saved') : t('save'),
-          'aria-label': saved ? t('saved') : t('save'), onClick: (e) => { e.preventDefault(); e.stopPropagation(); onSave(item); }, disabled: saved,
-        }, h(Icon, { name: saved ? 'check' : 'bookmark', size: 14 })),
-      );
-      return h('a', {
-        className: 'nf-story' + (lead ? ' is-lead' : '') + (item.image ? ' has-image' : ''),
-        href: item.link, target: '_blank', rel: 'noopener noreferrer', title: t('open'),
-      },
-        item.image ? h('div', { className: 'nf-thumb' },
-          h('img', { src: item.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: (e) => { e.currentTarget.parentNode.style.display = 'none'; } })) : null,
+      const { item, t, lead, onSave, saved, read, onRead } = props;
+      const g = gist(item);
+      const link = { href: item.link, target: '_blank', rel: 'noopener noreferrer', onClick: () => onRead(item.id) };
+      return h(lead ? 'article' : 'li', { className: 'nf-story' + (lead ? ' is-lead' : '') + (read ? ' is-read' : '') },
+        lead ? h('a', { ...link, className: 'nf-pic', tabIndex: -1, 'aria-hidden': true }, h(Pic, { src: item.image })) : null,
         h('div', { className: 'nf-body' },
-          meta,
-          h('h3', { className: 'nf-headline' }, item.title),
-          item.summary ? h('p', { className: 'nf-summary' }, item.summary) : null,
-        ),
-        actions,
-      );
+          h('a', { ...link, className: 'nf-headline' }, item.title),
+          g.text ? h('p', { className: 'nf-summary' }, g.text) : null,
+          h('div', { className: 'nf-meta' },
+            h('span', null, item.source), item.publishedAt ? h('span', null, ago(item.publishedAt, t)) : null,
+            g.points ? h('span', null, t('points', { n: g.points })) : null,
+            g.comments && g.link ? h('a', { href: g.link, target: '_blank', rel: 'noopener noreferrer' }, t('comments', { n: g.comments })) : null,
+            h('button', { type: 'button', className: 'nf-save' + (saved ? ' is-on' : ''), onClick: () => onSave(item), disabled: saved }, h(Icon, { name: saved ? 'check' : 'bookmark', size: 13 }), saved ? t('saved') : t('save')))),
+        !lead && item.image ? h('a', { ...link, className: 'nf-thumb', tabIndex: -1, 'aria-hidden': true }, h(Pic, { src: item.image })) : null);
     }
 
     function FeedManager(props) {
@@ -89,9 +95,8 @@ window.__ModuleLoader__.load({
       const update = async (body) => {
         try { await call(body); onChange(); } catch (err) { setMsg({ ok: false, text: err.message }); }
       };
-      return h('section', { className: 'lp-card nf-manager' },
-        h('div', { className: 'lp-card-head' },
-          h('h2', { className: 'lp-card-title' }, h(Icon, { name: 'rss', className: 'lp-ico' }), t('feedsTitle')),
+      return h('section', { className: 'nf-manager' },
+        h('div', { className: 'lp-h2' }, t('feedsTitle'),
           h('button', { type: 'button', className: 'lp-ghost', onClick: onClose }, t('close'))),
         h('form', { className: 'nf-add', onSubmit: add },
           h('input', { className: 'lp-input', value: url, onChange: (e) => setUrl(e.target.value), placeholder: t('feedUrl'), 'aria-label': t('feedUrl'), type: 'url' }),
@@ -108,10 +113,10 @@ window.__ModuleLoader__.load({
               className: 'nf-switch' + (f.enabled ? ' is-on' : ''), onClick: () => update({ action: 'update_feed', id: f.id, enabled: !f.enabled }),
             }, h('i')),
             h('div', { className: 'nf-feed-body' },
-              h('div', { className: 'nf-feed-name' }, f.title, h('span', { className: 'lp-pill' }, t('cat_' + f.category))),
+              h('div', { className: 'nf-feed-name' }, f.title, h('span', { className: 'lp-muted' }, t('cat_' + f.category))),
               h('div', { className: 'nf-feed-url' }, f.url)),
-            s && s.error ? h('span', { className: 'lp-pill tone-error', title: s.error }, t('failed'))
-              : s ? h('span', { className: 'lp-pill tone-success' }, t('items', { n: s.count })) : null,
+            s && s.error ? h('span', { className: 'nf-failed', title: s.error }, t('failed'))
+              : s ? h('span', { className: 'lp-muted' }, t('items', { n: s.count })) : null,
             h('button', { type: 'button', className: 'lp-round lp-round-sm is-danger', title: t('remove'), 'aria-label': t('remove') + ' ' + f.title, onClick: () => update({ action: 'remove_feed', id: f.id }) },
               h(Icon, { name: 'trash', size: 14 })));
         })),
@@ -120,14 +125,16 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       const t = props.t || ((k) => k);
-      const [data, setData] = useState(null);
+      const [data, setData] = useKept('news.data', null);
       const [error, setError] = useState(null);
-      const [cat, setCat] = useState('all');
+      const [cat, setCat] = useKept('news.cat', 'all');
+      const [read, setRead] = useState(readIds);
+      const [limit, setLimit] = useState(40);
       const [source, setSource] = useState('');
       const [query, setQuery] = useState('');
       const [busy, setBusy] = useState(false);
       const [manage, setManage] = useState(false);
-      const [feeds, setFeeds] = useState([]);
+      const [feeds, setFeeds] = useKept('news.feeds', []);
       const [saved, setSaved] = useState({});
       const [toast, setToast] = useState(null);
       const alive = useRef(true);
@@ -135,12 +142,18 @@ window.__ModuleLoader__.load({
       const load = useCallback(async (refresh) => {
         setBusy(true);
         try {
-          const [r, f] = await Promise.all([call({ action: 'headlines', limit: 200, refresh: !!refresh }), call({ action: 'feeds' })]);
+          const [r, f] = await Promise.all([call({ action: 'headlines', limit: 200, refresh: !!refresh, quick: true }), call({ action: 'feeds' })]);
           if (!alive.current) return;
           setData({ ...r, at: Date.now() }); setFeeds(f.feeds); setError(null);
         } catch (e) { if (alive.current) setError(t('loadFailed', { error: e.message })); }
         finally { if (alive.current) setBusy(false); }
       }, [t]);
+      // The slow sources are still being fetched: look again for what they brought.
+      useEffect(() => {
+        if (!data || !data.pending) return undefined;
+        const id = setTimeout(() => load(false), 3000);
+        return () => clearTimeout(id);
+      }, [data, load]);
 
       useEffect(() => {
         alive.current = true;
@@ -165,9 +178,11 @@ window.__ModuleLoader__.load({
           const body = await response.json().catch(() => null);
           if (!response.ok || !body || body.ok === false) throw new Error((body && body.error) || 'HTTP ' + response.status);
           setSaved((s) => ({ ...s, [item.id]: true }));
-          setToast({ ok: true, text: t('saved') + ' · ' + item.title });
+          setToast({ ok: true, text: t('saved') + ': ' + item.title });
         } catch (e) { setToast({ ok: false, text: t('saveFailed', { error: e.message }) }); }
       };
+
+      const onRead = (id) => setRead((l) => { const n = [id, ...l.filter((x) => x !== id)].slice(0, 600); try { localStorage.setItem(READ_LS, JSON.stringify(n)); } catch { /* storage blocked */ } return n; });
 
       const items = (data && data.items) || [];
       const catOf = useMemo(() => { const m = {}; for (const f of feeds) m[f.id] = f.category; return m; }, [feeds]);
@@ -177,88 +192,70 @@ window.__ModuleLoader__.load({
         && (!q || (i.title + ' ' + i.summary).toLowerCase().includes(q)));
       const catCounts = {};
       for (const i of items) { const c = catOf[i.feedId] || i.category; catCounts[c] = (catCounts[c] || 0) + 1; }
-      const enabledFeeds = feeds.filter((f) => f.enabled);
-      const failed = ((data && data.feeds) || []).filter((f) => f.error).length;
-      const sourcesInCat = enabledFeeds.filter((f) => cat === 'all' || f.category === cat);
-      const lead = visible.filter((i) => i.image).slice(0, 2);
-      const leadIds = new Set(lead.map((i) => i.id));
-      const rest = visible.filter((i) => !leadIds.has(i.id));
-      const nowLong = new Date().toLocaleDateString(safeLocale(t), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
-      const timeStr = data ? new Date(data.at).toLocaleTimeString(safeLocale(t), { hour: '2-digit', minute: '2-digit' }) : '';
-
-      const tabs = [{ id: 'all', label: t('catAll'), count: items.length }]
-        .concat(CATS.filter((c) => catCounts[c]).map((c) => ({ id: c, label: t('cat_' + c), count: catCounts[c] })));
+      const status = {}; for (const f of (data && data.feeds) || []) status[f.id] = f;
+      const sources = feeds.filter((f) => f.enabled && (cat === 'all' || f.category === cat));
+      const perSource = {}; for (const i of items) perSource[i.feedId] = (perSource[i.feedId] || 0) + 1;
+      const lead = !q ? visible.slice(0, 30).find((i) => i.image && !read.includes(i.id)) : null;
+      const rest = visible.filter((i) => i !== lead);
+      const timeStr = data && data.at ? new Date(data.at).toLocaleTimeString(safeLocale(t), { hour: '2-digit', minute: '2-digit' }) : '';
+      const story = (item, isLead) => h(Story, { key: item.id, item, t, lead: isLead, onSave, saved: !!saved[item.id], read: read.includes(item.id), onRead });
+      const rows = []; let last = '';
+      rest.slice(0, limit).forEach((item) => { const g = dayGroup(item.publishedAt); if (g !== last) { rows.push(h('li', { key: g + rows.length, className: 'nf-day' }, t(g))); last = g; } rows.push(story(item, false)); });
+      const tabs = [{ id: 'all', label: t('catAll') }].concat(CATS.filter((c) => catCounts[c]).map((c) => ({ id: c, label: t('cat_' + c) })));
+      const pickSource = (id) => { setSource(id); setLimit(40); };
 
       return h('div', { className: 'lp-root' },
         h('style', null, KIT_CSS + CSS),
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, nowLong), h('h1', { className: 'lp-title' }, t('title'))),
-            h('div', { className: 'lp-stats' },
-              h(Stat, { icon: 'rss', value: items.length, label: t('statItems'), tone: 'tone-brand' }),
-              h(Stat, { icon: 'book', value: enabledFeeds.length, label: t('statSources'), tone: 'tone-success' }),
-              failed ? h(Stat, { icon: 'alert', value: failed, label: t('statFailed'), tone: 'tone-error' }) : null)),
+          h(Head, { title: t('title') },
+            data ? h(Tabs, { items: tabs, value: cat, onChange: (c) => { setCat(c); pickSource(''); } }) : null,
+            h('label', { className: 'lp-field nf-search' }, h(Icon, { name: 'search', size: 14 }),
+              h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') })),
+            h('button', { type: 'button', className: 'lp-round', onClick: () => load(true), disabled: busy, title: (busy ? t('refreshing') : t('refresh')) + (timeStr ? '  ' + t('updated', { time: timeStr }) : ''), 'aria-label': t('refresh') }, h(Icon, { name: 'refresh', size: 16, className: busy ? 'lp-spin' : undefined }))),
           h(ErrorBar, { error, onRetry: () => load(true), retryLabel: t('retry') }),
           manage ? h(FeedManager, { t, feeds, status: data && data.feeds, onChange: () => load(false), onClose: () => setManage(false) }) : null,
-          h('div', { className: 'nf-toolbar' },
-            h(Tabs, { items: tabs, value: cat, onChange: (c) => { setCat(c); setSource(''); } }),
-            h('div', { className: 'nf-tools' },
-              h('label', { className: 'lp-field nf-search' }, h(Icon, { name: 'search', size: 14 }),
-                h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') })),
-              h('label', { className: 'lp-field' },
-                h('select', { value: source, onChange: (e) => setSource(e.target.value), 'aria-label': t('allSources') },
-                  h('option', { value: '' }, t('allSources')),
-                  sourcesInCat.map((f) => h('option', { key: f.id, value: f.id }, f.title)))),
-              h('button', { type: 'button', className: 'lp-ghost', onClick: () => load(true), disabled: busy, title: timeStr ? t('updated', { time: timeStr }) : '' },
-                h(Icon, { name: 'refresh', size: 14, className: busy ? 'lp-spin' : '' }), busy ? t('refreshing') : t('refresh')),
-              h('button', { type: 'button', className: 'lp-ghost' + (manage ? ' is-active' : ''), onClick: () => setManage(!manage) },
-                h(Icon, { name: 'settings', size: 14 }), t('manage')))),
-          !data && !error ? h('div', { className: 'nf-skeleton' }, [0, 1, 2, 3, 4, 5].map((i) => h('div', { key: i, className: 'lp-skel nf-skel' })))
-            : visible.length === 0 ? h('div', { className: 'lp-card' }, h(Empty, { icon: 'search', text: t('empty') }))
-              : h(React.Fragment, null,
-                lead.length ? h('div', { className: 'nf-lead' }, lead.map((item) => h(Story, { key: item.id, item, t, lead: true, onSave, saved: !!saved[item.id] }))) : null,
-                h('div', { className: 'nf-grid' }, rest.map((item) => h(Story, { key: item.id, item, t, onSave, saved: !!saved[item.id] })))),
-          timeStr ? h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 13 }), t('hint') + ' · ' + t('updated', { time: timeStr })) : null),
+          h('div', { className: 'nf-cols' },
+            h('div', { className: 'nf-main' },
+              !data && !error ? h('div', null, h('div', { className: 'lp-skel', style: { height: 200, marginBottom: 24 } }), [0, 1, 2, 3, 4].map((i) => h('div', { key: i, className: 'lp-skel', style: { height: 44, margin: '14px 0' } })))
+                : !visible.length ? h(Empty, { icon: 'search', text: t('empty') })
+                  : h(React.Fragment, null, lead ? story(lead, true) : null, h('ul', { className: 'nf-list' }, rows),
+                    rest.length > limit ? h('button', { type: 'button', className: 'lp-ghost', onClick: () => setLimit(limit + 40) }, t('showMore', { n: Math.min(40, rest.length - limit) })) : null)),
+            h('aside', { className: 'nf-side' },
+              h('h2', { className: 'lp-h2' }, t('sources'), h('button', { type: 'button', className: 'lp-more', 'aria-expanded': manage, onClick: () => setManage(!manage) }, t('manage'))),
+              h('ul', null, [{ id: '', title: t('allSources') }, ...sources].map((f) => h('li', { key: f.id || '*' },
+                h('button', { type: 'button', className: 'nf-src' + (source === f.id ? ' is-on' : ''), 'aria-pressed': source === f.id, onClick: () => pickSource(f.id) },
+                  h('span', null, f.title), f.id && status[f.id] && status[f.id].error ? h('span', { className: 'nf-failed', title: status[f.id].error }, t('failed')) : f.id && perSource[f.id] ? h('span', { className: 'lp-muted' }, perSource[f.id]) : null))))))),
         toast ? h('div', { className: 'nf-toast' + (toast.ok ? '' : ' is-error'), role: 'status' }, h(Icon, { name: toast.ok ? 'check' : 'alert', size: 14 }), h('span', null, toast.text)) : null,
       );
     }
 
     const CSS = [
-      '.nf-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px}',
-      '.nf-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
-      '.nf-search input{width:170px}',
-      '.lp-ghost.is-active{border-color:var(' + BRAND + ');color:var(' + BRAND + ')}',
-      '.nf-lead{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px}',
-      '.nf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}',
-      '.lp-root{--lp-amb-b:var(' + IDLE + ')}',
-      '.nf-story{position:relative;display:flex;gap:12px;padding:14px;border-radius:16px;' + GLASS + ';color:inherit;text-decoration:none;transition:border-color .15s,transform .15s,box-shadow .15s;min-width:0}',
-      '.nf-story:hover{' + GLASS_HOVER + ';transform:translateY(-1px)}',
-      '.nf-story.is-lead{flex-direction:column;padding:0;overflow:hidden}',
-      '.nf-story.is-lead .nf-body{padding:4px 16px 16px}',
-      '.nf-thumb{flex:none;width:84px;height:84px;border-radius:12px;overflow:hidden;' + GLASS_SOFT + '}',
-      '.nf-story.is-lead .nf-thumb{width:100%;height:180px;border-radius:0}',
-      '.nf-thumb img{width:100%;height:100%;object-fit:cover;display:block}',
-      '.nf-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}',
-      '.nf-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;line-height:16px;color:' + FG2 + ';padding-right:28px}',
-      '.nf-story.is-lead .nf-meta{padding-top:10px}',
-      '.nf-source{font-weight:600;color:var(' + BRAND + ')}',
-      '.nf-headline{margin:0;font-size:14px;line-height:21px;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}',
-      '.nf-story.is-lead .nf-headline{font-size:16.5px;line-height:24px}',
-      '.nf-summary{margin:0;font-size:12.5px;line-height:19px;color:' + FG2 + ';display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
-      '.nf-actions{position:absolute;top:10px;right:10px;opacity:0;transition:opacity .12s}',
-      '.nf-story.is-lead .nf-actions{top:auto;bottom:auto;top:190px}',
-      '.nf-story:hover .nf-actions,.nf-actions:focus-within,.nf-actions .is-on{opacity:1}',
-      '@media (hover:none){.nf-actions{opacity:1}}',
-      '.nf-actions .lp-round{background:var(--lp-glass-strong);border:1px solid var(--lp-glass-edge)}',
-      '.nf-skeleton{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}',
-      '.nf-skel{height:112px;border-radius:16px}',
-      '.nf-manager{margin-bottom:16px}',
+      '.nf-search input{width:150px}',
+      '.nf-cols{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:48px;align-items:start}',
+      '@media (max-width:860px){.nf-cols{grid-template-columns:minmax(0,1fr);gap:20px}.nf-side{order:-1}.nf-side .lp-h2{display:none}.nf-side ul{display:flex;overflow-x:auto}.nf-side li{flex:none}}',
+      '.nf-main a{color:inherit;text-decoration:none}',
+      '.nf-story{display:flex;align-items:flex-start;gap:20px}',
+      '.nf-list{list-style:none;margin:0 0 16px;padding:0}', '.nf-list .nf-story{padding:13px 0;border-top:1px solid var(--lp-glass-edge)}', '.nf-list .nf-day + .nf-story{border-top:0}',
+      '.nf-day{padding:16px 0 2px;font-size:12.5px;color:' + FG2 + '}', '.nf-day:first-child{padding-top:0}',
+      '.nf-story.is-lead{gap:28px;margin-bottom:26px;align-items:center}', '.nf-pic{flex:0 0 46%}', '.nf-pic img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;' + GLASS_SOFT + '}', '.nf-pic:empty{display:none}',
+      '@media (max-width:620px){.nf-story.is-lead{flex-direction:column;align-items:stretch;gap:12px}}',
+      '.nf-body{flex:1;min-width:0}',
+      '.nf-headline{display:block;font-size:15px;line-height:23px;font-weight:550;text-wrap:pretty}', '.nf-headline:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}', '.is-lead .nf-headline{font-size:22px;line-height:31px;font-weight:650;letter-spacing:-.01em}',
+      '.nf-story.is-read .nf-headline{color:' + FG2 + ';font-weight:450}',
+      '.nf-summary{margin:3px 0 0;max-width:76ch;font-size:13px;line-height:20px;color:' + FG2 + ';display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}', '.is-lead .nf-summary{margin-top:8px;font-size:14px;line-height:22px;-webkit-line-clamp:3}',
+      '.nf-meta{display:flex;align-items:center;gap:12px;margin-top:4px;font-size:12.5px;line-height:20px;color:' + FG2 + '}', '.nf-meta a:hover{color:' + FG + ';text-decoration:underline}',
+      '.nf-save{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:inherit;font-size:12.5px;cursor:pointer;opacity:0}', '.nf-story:hover .nf-save,.nf-save:focus-visible,.nf-save.is-on,.is-lead .nf-save{opacity:1}', '.nf-save:hover{color:' + FG + '}', '@media (hover:none){.nf-save{opacity:1}}',
+      '.nf-thumb{flex:none}', '.nf-thumb img{display:block;width:112px;height:74px;object-fit:cover;border-radius:8px;' + GLASS_SOFT + '}',
+      '.nf-side ul{list-style:none;margin:0 -10px;padding:0}',
+      '.nf-src{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:' + FG + ';font-size:13.5px;text-align:left;white-space:nowrap;cursor:pointer}', '.nf-src > span:first-child{overflow:hidden;text-overflow:ellipsis}', '.nf-src .lp-muted{font-size:12px;font-variant-numeric:tabular-nums}', '.nf-src:hover{' + GLASS_SOFT + '}', '.nf-src.is-on{background:' + tint('--dsw-alias-label-primary', 8) + ';font-weight:550}',
+      '.nf-failed{flex:none;font-size:12px;font-weight:400;color:var(' + ERR + ')}',
+      '.nf-manager{margin-bottom:28px;padding-bottom:22px;border-bottom:1px solid var(--lp-glass-edge)}',
       '.nf-add{display:grid;grid-template-columns:2fr 1fr 110px auto;gap:8px;margin-bottom:10px}',
       '@media (max-width:760px){.nf-add{grid-template-columns:1fr}}',
       '.nf-msg{font-size:12px;margin:0 0 10px;color:var(' + OK + ')}',
       '.nf-msg.is-error{color:var(' + ERR + ')}',
-      '.nf-feed-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px}',
-      '.nf-feed{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;' + GLASS_SOFT + '}',
+      '.nf-feed-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:2px 28px}',
+      '.nf-feed{display:flex;align-items:center;gap:10px;padding:7px 0}',
       '.nf-feed.is-off .nf-feed-body{opacity:.5}',
       '.nf-feed-body{flex:1;min-width:0}',
       '.nf-feed-name{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}',
@@ -266,6 +263,7 @@ window.__ModuleLoader__.load({
       '.nf-switch{flex:none;position:relative;width:32px;height:18px;padding:0;border-radius:999px;border:0;background:' + B2 + ';cursor:pointer;transition:background .15s}',
       '.nf-switch i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}',
       '.nf-switch.is-on{background:var(' + BRAND + ')}',
+      '.nf-switch.is-on i{background:' + ON_BRAND + '}',
       '.nf-switch.is-on i{transform:translateX(14px)}',
       '.nf-toast{position:sticky;bottom:20px;margin:0 auto;width:max-content;max-width:min(560px,90%);display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;background:var(--lp-glass-strong);border:1px solid var(--lp-glass-edge);box-shadow:inset 0 1px 0 var(--lp-glass-hi),0 12px 30px -8px ' + tint('--dsw-alias-label-primary', 24) + ';' + GLASS_BLUR + ';font-size:12.5px;color:var(' + OK + ')}',
       '.nf-toast span{color:' + FG + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',

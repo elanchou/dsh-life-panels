@@ -119,7 +119,6 @@ window.__ModuleLoader__.load({
       const s = status;
       const syncing = busy || (s && s.syncing);
       const stateLabel = !s || !s.connected ? t('off') : s.lastError ? t('failed') : t('ok');
-      const stateTone = !s || !s.connected ? '' : s.lastError ? 'tone-error' : 'tone-success';
       let body;
       if (!s) body = h('div', { className: 'lp-loading' }, t('loading'));
       else if (!s.connected || editing) body = h(ConnectCard, { t, status: s, onDone: () => { setEditing(false); load(); }, onCancel: s.connected ? () => setEditing(false) : null });
@@ -171,19 +170,13 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'lp-root cs-root' },
         h('style', null, KIT_CSS + CSS),
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, 'GitHub'), h('h1', { className: 'lp-title' }, t('title')), h('p', { className: 'cs-intro' }, t('intro'))),
-            h('div', { className: 'lp-stats' },
-              h(Stat, { icon: 'file', value: s ? s.files.length : '–', label: t('statFiles'), tone: 'tone-brand' }),
-              h(Stat, { icon: 'clock', value: s && s.lastSyncAt ? ago(s.lastSyncAt, t) : t('never'), label: t('statLast'), tone: 'tone-warn' }),
-              h(Stat, { icon: 'cloud', value: stateLabel, label: t('statState'), tone: stateTone }))),
+          h(Head, { title: t('title'), note: s ? stateLabel + (s.lastSyncAt ? '   ' + ago(s.lastSyncAt, t) : '') : null }),
+          h('p', { className: 'cs-intro' }, t('intro')),
           h(ErrorBar, { error, onRetry: load, retryLabel: t('retry'), onClose: () => setError(null) }),
-          body,
-          h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 13 }), t('hint'))));
+          body));
     }
 
     const CSS = [
-      '.cs-root{--lp-amb-b:var(' + BRAND + ');--lp-amb-c:var(' + OK + ')}',
       '.cs-intro{margin:6px 0 0;max-width:560px;font-size:12.5px;line-height:20px;color:' + FG2 + '}',
       '.cs-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}',
       '@media (max-width:860px){.cs-grid{grid-template-columns:1fr}}',

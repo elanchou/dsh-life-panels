@@ -116,6 +116,7 @@ function validate(input) {
     else out.time = String(input.time);
   }
   if (input.notes !== undefined) out.notes = String(input.notes).slice(0, 2000);
+  if (input.call !== undefined) out.call = input.call === true;
   if (input.repeat !== undefined) {
     if (input.repeat === null || input.repeat === '' || input.repeat === 'none') out.repeat = null;
     else if (!REPEATS.includes(String(input.repeat))) return { error: 'repeat must be one of ' + REPEATS.join(', ') + ' or none' };
@@ -189,6 +190,7 @@ export function apply(ctx) {
       const item = { id: randomUUID(), title: '', notes: '', date: null, time: null, done: false, createdAt: now, updatedAt: now, ...checked.value };
       if (item.repeat && !item.date) item.date = localToday(); // a repeating item needs a first date
       if (!item.repeat) delete item.repeat;
+      if (!item.call) delete item.call;
       let warning = null;
       if (input.notify && agentId) warning = await createSchedule(item, agentId);
       else if (input.notify) warning = 'Chat notifications can only be created from an agent session.';
@@ -283,6 +285,7 @@ export function apply(ctx) {
         time: { type: 'string', description: 'Due time, HH:mm in 24-hour form. Empty string clears it on update.' },
         notes: { type: 'string', description: 'Free-form notes.' },
         repeat: { type: 'string', enum: ['none', ...REPEATS], description: 'add/update: repeat rule. Completing a repeating item records a done copy and moves the item to its next date.' },
+        call: { type: 'boolean', description: 'add/update: when it is due, also phone the user through the personal assistant. Only when the user asked to be called.' },
         notify: { type: 'boolean', description: 'On add: also create a chat notification in this session at date/time (09:00 when time is omitted).' },
         scope: { type: 'string', enum: ['all', 'open', 'today', 'upcoming', 'overdue', 'done'], description: 'On list: which items to return. Defaults to all.' },
       },

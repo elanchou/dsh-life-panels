@@ -40,8 +40,8 @@
     }
 
     /** Overview cards: [id, the panel it depends on, label key]. A card also hides when its panel is hidden. */
-    const OV_CARDS = [['sessions', null, 'ovSessions'], ['weather', null, 'ovWeather'], ['todo', 'calendar-reminders', 'ovTodo'], ['trip', 'travel-planner', 'ovTrip'],
-      ['market', 'market', 'ovMarket'], ['notes', 'notes', 'ovNotes'], ['feeds', 'news-feeds', 'ovNews'], ['reach', null, 'ovReach']];
+    const OV_CARDS = [['podcasts', 'podcasts', 'ovPods'], ['tv', 'iptv', 'ovTv'], ['feeds', 'news-feeds', 'ovNews'], ['weather', null, 'ovWeather'], ['todo', 'calendar-reminders', 'ovTodo'], ['trip', 'travel-planner', 'ovTrip'],
+      ['market', 'market', 'ovMarket'], ['crypto', 'market', 'ovCrypto'], ['notes', 'notes', 'ovNotes'], ['sessions', null, 'ovSessions'], ['reach', null, 'ovReach']];
     const cardOn = (id) => { const c = OV_CARDS.find((x) => x[0] === id); return !isOff('card:' + id) && !(c && c[1] && isOff(c[1])); };
 
     function FeatureSwitch(props) {
@@ -58,23 +58,22 @@
       useRegistry();
       useEffect(() => { loadFeatureSettings(); }, []);
       const everyone = Object.values(lifeReg().panels).filter((p) => GROUP_ORDER.includes(p.group) && !HIDE_FROM_SETTINGS.includes(p.id))
-        .sort((a, b) => (GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)) || ((a.order || 0) - (b.order || 0)));
+        .sort((a, b) => (GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)) || (place(a) - place(b)));
       const flip = async (id, on) => { setBusyId(id); setErr(null); const e = await setFeature(id, on); if (e) setErr(t('ftFailed', { error: e })); setBusyId(null); };
-      const groups = ['personal', 'news', 'settings'].map((g) => [g, everyone.filter((p) => p.group === g)]).filter((x) => x[1].length);
+      const groups = ['news', 'personal', 'settings'].map((g) => [g, everyone.filter((p) => p.group === g)]).filter((x) => x[1].length);
       return h('div', { className: 'lp-root ft-root' },
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, t('ftEyebrow')), h('h1', { className: 'lp-title' }, t('ftTitle'))),
-            h('button', { type: 'button', className: 'lp-ghost', disabled: !disabledSet().size, onClick: async () => { setErr(null); const e = await resetFeatures(); if (e) setErr(t('ftFailed', { error: e })); } }, h(Icon, { name: 'refresh', size: 14 }), t('ftReset'))),
+          h(Head, { title: t('ftTitle') },
+            h('button', { type: 'button', className: 'lp-ghost', disabled: !disabledSet().size, onClick: async () => { setErr(null); const e = await resetFeatures(); if (e) setErr(t('ftFailed', { error: e })); } }, t('ftReset'))),
           h(ErrorBar, { error: err, onClose: () => setErr(null) }),
           h('p', { className: 'lp-muted ft-intro' }, t('ftIntro')),
-          groups.map(([g, list]) => h('section', { key: g, className: 'lp-card ft-card' },
+          groups.map(([g, list]) => h('section', { key: g, className: 'ft-card' },
             h('div', { className: 'lp-card-head' }, h('h3', { className: 'lp-card-title' }, t(g))),
             h('ul', { className: 'ft-list' }, list.map((p) => h('li', { key: p.id, className: 'ft-row' },
               h('span', { className: 'ft-ico' }, h(p.icon, { size: 16 })),
               h('span', { className: 'ft-name' }, labelOf(p)),
               h(FeatureSwitch, { on: !isOff(p.id), label: labelOf(p), disabled: busyId === p.id, onChange: (on) => flip(p.id, on) })))))),
-          h('section', { className: 'lp-card ft-card' },
+          h('section', { className: 'ft-card' },
             h('div', { className: 'lp-card-head' }, h('h3', { className: 'lp-card-title' }, t('ftCards'))),
             h('ul', { className: 'ft-list' }, OV_CARDS.map(([id, dep, key]) => {
               const parentOff = dep && isOff(dep);
@@ -87,8 +86,8 @@
     }
 
     const FT_CSS = [
-      '.ft-intro,.ft-note{margin:0 2px 14px;font-size:12.5px;line-height:19px}',
-      '.ft-card{margin-bottom:14px}',
+      '.ft-intro,.ft-note{max-width:640px;margin:0 0 20px;font-size:12.5px;line-height:19px}',
+      '.ft-card{max-width:640px;margin-bottom:26px}',
       '.ft-list{list-style:none;margin:6px 0 0;padding:0}',
       '.ft-row{display:flex;align-items:center;gap:12px;padding:10px 4px;border-top:1px solid var(--lp-glass-edge)}',
       '.ft-row:first-child{border-top:0}',

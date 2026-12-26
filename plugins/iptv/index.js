@@ -4,7 +4,7 @@ import { Store, dataFile, registerRoute, registerTool, errorText, uid, clip, lan
 import { parseProxy, maskProxy, proxyRequest } from './proxy.js';
 import { Hub, startRemoteServer, lanAddresses, newKey } from './remote.js';
 import { qrPath } from './qr.js';
-import { parsePlaylist, rewriteHls, channelId } from './m3u.js';
+import { parsePlaylist, rewriteHls, channelId, otherSources } from './m3u.js';
 
 export const inject = ['tools', 'webServer', 'connection'];
 
@@ -273,6 +273,64 @@ export function apply(ctx) {
     };
   }
 
+  /** Whether a stream answers with something playable. A master playlist is followed one level down. */
+  async function alive(url, depth = 0) {
+    try {
+      const signal = AbortSignal.timeout(7000);
+      const r = await upstream(url, { proxy: activeProxy(false), signal, headers: { 'user-agent': UA, accept: '*/*' } });
+      const drop = () => { try { if (r.body && r.body.destroy) r.body.destroy(); else if (r.body && r.body.cancel) r.body.cancel().catch(() => {}); } catch { /* closed */ } };
+      if (r.status < 200 || r.status >= 300) { drop(); return false; }
+      const type = r.header('content-type');
+      if (!HLS_TYPE.test(type) && !HLS_PATH.test(new URL(r.url || url).pathname + '?')) { drop(); return /video|audio|octet-stream/i.test(type); }
+      const { buf } = await readBody(r.body, 512 * 1024);
+      const text = buf.toString('utf8');
+      if (!text.trimStart().startsWith('#EXTM3U')) return false;
+      const lines = text.split(/\r?\n/).map((l) => l.trim());
+      const next = lines.find((l) => l && !l.startsWith('#'));
+      if (!next) return false;
+      if (depth || !lines.some((l) => l.startsWith('#EXT-X-STREAM-INF'))) return true;
+      return await alive(new URL(next, r.url || url).href, 1);
+    } catch { return false; }
+  }
+
+  /**
+   * A channel stopped working: look for the same station in every playlist, the disabled ones included, and return the
+   * first source that answers. A favorite (and the last-watched entry) then points at that source.
+   */
+  async function rescue(input) {
+    const url = String(input.url || '').trim();
+    if (!isHttp(url)) return { ok: false, error: 'url must start with http:// or https://' };
+    const data = await store.load();
+    const all = await playlists();
+    const lists = [...all.filter((p) => p.enabled), ...all.filter((p) => !p.enabled)];
+    const entries = await Promise.all(lists.map((p) => loadPlaylist(p, false)));
+    const pool = entries.flatMap((e) => e.channels);
+    const known = (data.favorites || []).find((f) => f.url === url) || pool.find((c) => c.url === url);
+    const wanted = { url, name: String((known && known.name) || input.name || ''), tvgId: (known && known.tvgId) || '' };
+    const options = otherSources(wanted, pool).slice(0, 12);
+    if (!options.length) return { ok: true, channel: null, tried: 0 };
+    const stillThere = alive(url); // a passing glitch must not rewrite a favorite that works
+    let found = null;
+    for (let i = 0; i < options.length && !found; i += 4) {
+      const batch = options.slice(i, i + 4);
+      const ok = await Promise.all(batch.map((c) => alive(c.url)));
+      found = batch[ok.indexOf(true)] || null;
+    }
+    if (!found) return { ok: true, channel: null, tried: options.length };
+    const now = await store.load(); // re-read: cloud sync may have replaced the file meanwhile
+    const at = (now.favorites || []).findIndex((f) => f.url === url);
+    const repaired = at >= 0 && !(await stillThere);
+    if (repaired) {
+      const old = now.favorites[at];
+      if (now.favorites.some((f) => f.id === found.id)) now.favorites.splice(at, 1);
+      else now.favorites[at] = { ...old, id: found.id, url: found.url, logo: found.logo || old.logo, tvgId: found.tvgId || old.tvgId, repairedAt: new Date().toISOString(), replacedUrl: url };
+    }
+    const wasLast = repaired && !!now.last && now.last.url === url;
+    if (wasLast) now.last = { ...now.last, id: found.id, url: found.url };
+    if (repaired || wasLast) await store.save();
+    return { ok: true, channel: { id: found.id, name: found.name, url: found.url, logo: found.logo, group: found.group, favorite: isFavorite(found.id) }, repaired, tried: options.length };
+  }
+
   const proxyView = () => ({ enabled: !!proxySetting.enabled, url: maskProxy(proxySetting.url), playlists: proxySetting.playlists !== false });
 
   async function testProxy(url) {
@@ -460,6 +518,7 @@ export function apply(ctx) {
       try { const r = await testProxy(url); return { ok: true, ...r }; }
       catch (error) { return { ok: false, error: 'Proxy test failed: ' + errorText(error) }; }
     }
+    if (action === 'rescue') return rescue(input);
     if (action === 'favorite') {
       let ch = null;
       const url = String(input.url || '').trim();

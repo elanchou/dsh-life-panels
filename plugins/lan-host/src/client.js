@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const call = makeCall('/plugin-api/lan-host');
 
     const zh = {
-      panel: '局域网', title: '局域网访问', eyebrow: 'iPad · 手机 · 另一台电脑',
+      panel: '局域网', title: '局域网访问',
       intro: '在同一个 Wi-Fi 下，用 iPad 的相机扫描二维码，就能在 iPad 上使用这些面板。数据仍保存在这台电脑上。',
       on: '开启局域网访问', starting: '启动中…',
       offTitle: '局域网访问已关闭', offHint: '开启后，这台电脑会在局域网里开一个端口，iPad 通过二维码配对后访问。',
@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
       hint: '可以在对话里说“开启局域网访问”或“关掉局域网”',
     };
     const en = {
-      panel: 'LAN', title: 'LAN access', eyebrow: 'iPad · phone · another computer',
+      panel: 'LAN', title: 'LAN access',
       intro: 'On the same Wi-Fi, scan the QR code with the iPad camera to use these panels there. Your data stays on this computer.',
       on: 'Enable LAN access', starting: 'Starting…',
       offTitle: 'LAN access is off', offHint: 'When on, this computer opens a port on your network. The iPad pairs by scanning a QR code.',
@@ -101,7 +101,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'lp-root lh-root' },
         h('div', { className: 'lp-inner' },
           h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, t('eyebrow')), h('h1', { className: 'lp-title' }, t('title'))),
+            h('div', null, h('h1', { className: 'lp-title' }, t('title'))),
             lan ? h('label', { className: 'lh-toggle' }, t('on'), h(Switch, { on, label: t('on'), disabled: busy, onChange: (v) => apply({ action: v ? 'enable' : 'disable' }) })) : null),
           h(ErrorBar, { error, onRetry: load, retryLabel: t('retry'), onClose: () => setError(null) }),
           !lan ? h('div', { className: 'lp-skel', style: { height: 260, borderRadius: 20 } })
@@ -131,13 +131,11 @@ window.__ModuleLoader__.load({
                   h('p', { className: 'lp-muted lh-sub' }, t('tvNote'))),
                 h('section', { className: 'lp-card lh-warn' },
                   h('div', { className: 'lp-card-head' }, h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'shield', className: 'lp-ico' }), t('warnTitle'))),
-                  h('p', { className: 'lp-muted' }, t('warn')))),
-          h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 14 }), t('hint'))),
+                  h('p', { className: 'lp-muted' }, t('warn'))))),
         h('style', null, KIT_CSS + CSS));
     }
 
     const CSS = [
-      '.lh-root{--lp-amb-a:var(' + BRAND + ');--lp-amb-b:var(' + OK + ');--lp-amb-c:var(' + WARN + ')}',
       '.lh-toggle{display:inline-flex;align-items:center;gap:10px;font-size:13px;cursor:pointer}',
       '.lh-switch{position:relative;flex:none;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:var(' + IDLE + ');cursor:pointer;transition:background .15s}',
       '.lh-switch i{position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}',

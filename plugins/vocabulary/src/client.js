@@ -9,8 +9,8 @@ window.__ModuleLoader__.load({
     const call = makeCall('/plugin-api/vocabulary');
 
     const zh = {
-      dateLocale: 'zh-CN', panel: '单词', title: '背单词',
-      statDue: '待复习', statNew: '今日新词', statStreak: '连续天数', statMastered: '已掌握',
+      dateLocale: 'zh-CN', panel: '单词', title: '单词', noWords: '这里还没有单词',
+      statDue: '待复习', statNew: '今日新词', statStreak: '连续天数',
       tabStudy: '学习', tabWords: '单词本', tabSettings: '设置',
       reveal: '显示释义', speak: '朗读', star: '收藏', unstar: '取消收藏',
       g_again: '忘了', g_hard: '模糊', g_good: '记得', g_easy: '简单',
@@ -25,11 +25,10 @@ window.__ModuleLoader__.load({
       bookLabel: '新词来源', dailyLabel: '每天新词', learned: '已学 {n} / {t}', history: '最近 30 天',
       historyTip: '{d}：新学 {n}，复习 {r}', shortcuts: '快捷键：空格 显示释义，1–4 评分，S 朗读',
       loadFailed: '加载失败：{error}', saveFailed: '操作失败：{error}', retry: '重试',
-      hint: '可以在对话里说“把这篇文章里的生词加进单词本”或“用我的难词出几道题”',
     };
     const en = {
-      dateLocale: 'en-US', panel: 'Words', title: 'Vocabulary',
-      statDue: 'Due', statNew: 'New today', statStreak: 'Day streak', statMastered: 'Mastered',
+      dateLocale: 'en-US', panel: 'Words', title: 'Words', noWords: 'No words here yet',
+      statDue: 'Due', statNew: 'New today', statStreak: 'Day streak',
       tabStudy: 'Study', tabWords: 'Word list', tabSettings: 'Settings',
       reveal: 'Show meaning', speak: 'Speak', star: 'Star', unstar: 'Unstar',
       g_again: 'Again', g_hard: 'Hard', g_good: 'Good', g_easy: 'Easy',
@@ -44,7 +43,6 @@ window.__ModuleLoader__.load({
       bookLabel: 'New words from', dailyLabel: 'New words per day', learned: '{n} / {t} learned', history: 'Last 30 days',
       historyTip: '{d}: {n} new, {r} reviewed', shortcuts: 'Keys: Space shows the meaning, 1–4 grade, S speaks',
       loadFailed: 'Failed to load: {error}', saveFailed: 'Action failed: {error}', retry: 'Retry',
-      hint: 'Ask in chat: “Add the new words from this article” or “Quiz me on my hard words”',
     };
 
     Object.assign(ICONS, {
@@ -138,18 +136,18 @@ window.__ModuleLoader__.load({
       }, [card, shown, grade]);
       useEffect(() => { if (card && card.state === 'new' && !card.again) speak(card.word); }, [card && card.id]);
 
-      if (!session) return h('div', { className: 'lp-card vb-stage' }, h('div', { className: 'lp-skel', style: { height: 220 } }));
+      if (!session) return h('div', { className: 'vb-stage' }, h('div', { className: 'lp-skel', style: { height: 220 } }));
       if (!card) {
         const any = doneCount.n + doneCount.r > 0;
-        return h('div', { className: 'lp-card vb-stage vb-done' },
+        return h('div', { className: 'vb-stage vb-done' },
           h(Empty, { icon: any ? 'check' : 'sparkle', text: any ? t('doneTitle') : t('emptyStudy') },
             any ? h('span', { className: 'lp-muted' }, t('doneBody', { n: doneCount.n, r: doneCount.r })) : null,
             h('button', { type: 'button', className: 'lp-ghost', onClick: () => load(10) }, h(Icon, { name: 'plus', size: 14 }), t('more'))));
       }
       const tag = card.again ? t('againTag') : card.state === 'new' ? t('newTag') : t('reviewTag');
-      return h('div', { className: 'lp-card vb-stage' },
+      return h('div', { className: 'vb-stage' },
         h('div', { className: 'vb-stage-top' },
-          h('span', { className: 'lp-pill ' + (card.again ? 'tone-error' : card.state === 'new' ? 'tone-brand' : 'tone-success') }, tag),
+          h('b', null, tag),
           h('span', { className: 'lp-muted' }, t('left', { n: queue.length })),
           h('span', { style: { flex: 1 } }),
           h('button', { type: 'button', className: 'lp-round' + (card.starred ? ' is-on' : ''), onClick: toggleStar, title: card.starred ? t('unstar') : t('star'), 'aria-label': card.starred ? t('unstar') : t('star') }, h(Icon, { name: 'star', size: 16 }))),
@@ -206,14 +204,14 @@ window.__ModuleLoader__.load({
           h(Tabs, { value: filter, onChange: setFilter, items: ['all', 'due', 'learning', 'mastered', 'starred', 'hard', 'new'].map((id) => ({ id, label: t('f_' + id) })) }),
           h('label', { className: 'lp-field vb-search' }, h(Icon, { name: 'search', size: 14 }),
             h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') }))),
-        !data ? h('div', { className: 'lp-card' }, h('div', { className: 'lp-skel', style: { height: 120 } }))
-          : !data.cards.length ? h('div', { className: 'lp-card' }, h(Empty, { icon: 'book', text: t('f_' + filter) + ' · 0' }))
-            : h('ul', { className: 'lp-card vb-list' }, data.cards.map((c) => h('li', { key: c.id, className: 'vb-row' },
+        !data ? h('div', { className: 'lp-skel', style: { height: 120 } })
+          : !data.cards.length ? h(Empty, { icon: 'book', text: t('noWords') })
+            : h('ul', { className: 'vb-list' }, data.cards.map((c) => h('li', { key: c.id, className: 'vb-row' },
               h('button', { type: 'button', className: 'lp-round lp-round-sm', onClick: () => speak(c.word), 'aria-label': t('speak') }, h(Icon, { name: 'volume', size: 14 })),
               h('div', { className: 'vb-row-main' },
                 h('div', { className: 'vb-row-head' }, h('b', null, c.word), c.phonetic ? h('span', { className: 'lp-muted' }, '/' + c.phonetic + '/') : null),
                 h('div', { className: 'vb-row-mean' }, String(c.meaning || '').split('\n').join('  '))),
-              h('span', { className: 'lp-pill ' + (c.mastered ? 'tone-success' : c.isDue ? 'tone-warn' : c.state === 'new' ? '' : 'tone-brand') },
+              h('span', { className: 'vb-state' + (c.isDue ? ' is-due' : '') },
                 c.mastered ? t('mastered') : c.state === 'new' ? t('notStudied') : t('nextDue', { d: c.due ? fmtDate(c.due, lang, { month: 'short', day: 'numeric' }) : '' })),
               h('div', { className: 'vb-row-actions' },
                 h('button', { type: 'button', className: 'lp-round lp-round-sm' + (c.starred ? ' is-on' : ''), onClick: () => act({ action: 'star', id: c.id }), 'aria-label': c.starred ? t('unstar') : t('star'), title: c.starred ? t('unstar') : t('star') }, h(Icon, { name: 'star', size: 14 })),
@@ -229,8 +227,8 @@ window.__ModuleLoader__.load({
       const lang = safeLocale(t);
       const max = Math.max(1, ...status.history.map((d) => d.newCount + d.reviewCount));
       return h('div', { className: 'vb-settings' },
-        h('section', { className: 'lp-card' },
-          h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'layers', className: 'lp-ico' }), t('bookLabel')),
+        h('section', null,
+          h('h2', { className: 'lp-h2' }, t('bookLabel')),
           h('div', { className: 'vb-books' }, status.books.map((b) => h('button', {
             key: b.id, type: 'button', className: 'vb-book' + (status.settings.book === b.id ? ' is-active' : ''), onClick: () => save({ book: b.id }),
           }, h('b', null, b.name), h('span', { className: 'lp-muted' }, t('learned', { n: b.learned, t: b.total })),
@@ -238,8 +236,8 @@ window.__ModuleLoader__.load({
           h('label', { className: 'vb-daily' }, h('span', null, t('dailyLabel')),
             h('select', { className: 'lp-select', value: status.settings.dailyNew, onChange: (e) => save({ dailyNew: Number(e.target.value) }) },
               [0, 5, 10, 15, 20, 30, 40, 50, 80, 100].map((n) => h('option', { key: n, value: n }, n))))),
-        h('section', { className: 'lp-card' },
-          h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'calendar', className: 'lp-ico' }), t('history')),
+        h('section', null,
+          h('h2', { className: 'lp-h2' }, t('history')),
           h('div', { className: 'vb-chart' }, status.history.map((d) => {
             const total = d.newCount + d.reviewCount;
             return h('div', { key: d.date, className: 'vb-bar', title: t('historyTip', { d: fmtDate(d.date, lang, { month: 'short', day: 'numeric' }), n: d.newCount, r: d.reviewCount }) },
@@ -252,58 +250,47 @@ window.__ModuleLoader__.load({
     function Panel(props) {
       const t = props.t || ((k) => k);
       const [tab, setTab] = useState('study');
-      const [status, setStatus] = useState(null);
+      const [status, setStatus] = useKept('vocabulary.status', null);
       const [error, setError] = useState(null);
       const refresh = useCallback(async () => {
         try { setStatus(await call({ action: 'status' })); setError(null); }
         catch (e) { setError(t('loadFailed', { error: e.message })); }
       }, [t]);
       useEffect(() => { refresh(); }, [refresh]);
-      const s = status || { due: 0, todayNew: 0, streak: 0, mastered: 0, settings: { dailyNew: 0 } };
-      const book = status && status.books.find((b) => b.id === status.settings.book);
+      const s = status;
       return h('div', { className: 'lp-root vb-root' },
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, book ? book.name : ''), h('h1', { className: 'lp-title' }, t('title'))),
-            h('div', { className: 'lp-stats' },
-              h(Stat, { icon: 'refresh', value: s.due, label: t('statDue'), tone: s.due ? 'tone-warn' : undefined }),
-              h(Stat, { icon: 'plus', value: s.todayNew + ' / ' + s.settings.dailyNew, label: t('statNew'), tone: 'tone-brand' }),
-              h(Stat, { icon: 'flame', value: s.streak, label: t('statStreak'), tone: s.streak ? 'tone-error' : undefined }),
-              h(Stat, { icon: 'check', value: s.mastered, label: t('statMastered'), tone: 'tone-success' }))),
+          h(Head, { title: t('title'), note: s ? [t('statNew') + ' ' + s.todayNew + ' / ' + s.settings.dailyNew, s.due ? t('statDue') + ' ' + s.due : '', s.streak > 1 ? t('statStreak') + ' ' + s.streak : ''].filter(Boolean).join('   ') : null },
+            h(Tabs, { value: tab, onChange: setTab, items: [{ id: 'study', label: t('tabStudy') }, { id: 'words', label: t('tabWords') }, { id: 'settings', label: t('tabSettings') }] })),
           h(ErrorBar, { error, onRetry: refresh, retryLabel: t('retry'), onClose: () => setError(null) }),
-          h('div', { className: 'vb-tabs' }, h(Tabs, { value: tab, onChange: setTab, items: [
-            { id: 'study', label: t('tabStudy') }, { id: 'words', label: t('tabWords') }, { id: 'settings', label: t('tabSettings') }] })),
           tab === 'study' ? h(Study, { t, onStats: refresh, onError: setError })
             : tab === 'words' ? h(WordList, { t, onStats: refresh, onError: setError })
-              : status ? h(Settings, { t, status, onSaved: setStatus, onError: setError }) : null,
-          h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 14 }), t('hint'))),
+              : status ? h(Settings, { t, status, onSaved: setStatus, onError: setError }) : null),
         h('style', null, KIT_CSS + CSS));
     }
 
     const GRADE_TONE = { again: ERR, hard: WARN, good: BRAND, easy: OK };
     const CSS = [
-      '.vb-root{--lp-amb-a:var(' + BRAND + ');--lp-amb-b:var(' + WARN + ');--lp-amb-c:var(' + OK + ')}',
-      '.vb-tabs{margin-bottom:14px}',
-      '.vb-stage{max-width:720px;margin:0 auto;padding:22px 26px 18px;display:flex;flex-direction:column;align-items:center;gap:16px;min-height:340px}',
-      '.vb-stage-top{align-self:stretch;display:flex;align-items:center;gap:10px;font-size:12px}',
+      '.vb-stage{max-width:640px;margin:0 auto;padding:4vh 0 0;display:flex;flex-direction:column;align-items:center;gap:18px;min-height:420px}',
+      '.vb-stage-top{align-self:stretch;display:flex;align-items:center;gap:10px;font-size:13px}', '.vb-stage-top b{font-weight:600}',
       '.vb-word-wrap{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:18px}',
-      '.vb-word{margin:0;font-size:44px;line-height:54px;font-weight:700;letter-spacing:-.01em;text-align:center;word-break:break-word}',
+      '.vb-word{margin:0;font-size:56px;line-height:68px;font-weight:650;letter-spacing:-.02em;text-align:center;word-break:break-word}',
       '.vb-phon{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:' + FG2 + ';font-size:15px;cursor:pointer;padding:4px 10px;border-radius:999px}',
       '.vb-phon:hover{' + GLASS_SOFT + ';color:var(' + BRAND + ')}',
-      '.vb-reveal{display:inline-flex;align-items:center;gap:8px;margin-top:22px;height:44px;padding:0 22px;border-radius:14px;border:1px dashed var(--lp-glass-edge);' + GLASS_SOFT + ';color:' + FG2 + ';font-size:14px;cursor:pointer}',
-      '.vb-reveal:hover{color:' + FG + ';border-style:solid}',
+      '.vb-reveal{display:inline-flex;align-items:center;gap:8px;margin-top:22px;height:44px;padding:0 22px;border-radius:12px;border:0;' + GLASS_SOFT + ';color:' + FG + ';font-size:14px;cursor:pointer}',
+      '.vb-reveal:hover{background:' + tint('--dsw-alias-label-primary', 9) + '}',
       '.vb-root kbd{font:inherit;font-size:10.5px;line-height:16px;padding:0 5px;border-radius:5px;border:1px solid var(--lp-glass-edge);color:' + FG2 + ';background:var(--lp-glass-strong)}',
-      '.vb-answer{align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 18px;border-radius:14px;' + GLASS_SOFT + '}',
-      '.vb-meaning p{margin:2px 0;font-size:15px;line-height:24px;text-align:center}',
-      '.vb-meaning b{color:var(' + BRAND + ');font-weight:600;margin-right:2px}',
-      '.vb-note{margin:4px 0 0;color:' + FG2 + ';font-style:italic;text-align:center}',
+      '.vb-answer{align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:8px;padding:4px 0 10px}',
+      '.vb-meaning p{margin:2px 0;font-size:17px;line-height:28px;text-align:center}',
+      '.vb-meaning b{color:' + FG2 + ';font-weight:400;margin-right:2px}',
+      '.vb-note{margin:4px 0 0;color:' + FG2 + ';text-align:center}',
       '.vb-grades{align-self:stretch;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}',
-      '.vb-grade{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border-radius:12px;border:1px solid var(--g-tone-edge);background:var(--g-tone-bg);color:var(--g-tone);cursor:pointer;transition:filter .12s,transform .12s}',
-      '.vb-grade:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}',
+      '.vb-grade{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px 6px;border-radius:12px;border:0;background:var(--g-tone-bg);color:' + FG + ';cursor:pointer}',
+      '.vb-grade:hover:not(:disabled){background:var(--g-tone-edge)}',
       '.vb-grade:disabled{opacity:.5;cursor:default}',
       '.vb-grade kbd{position:absolute;top:6px;right:6px}',
       '.vb-grade-label{font-weight:650;font-size:14px}',
-      '.vb-grade-iv{font-size:11.5px;opacity:.8}',
+      '.vb-grade-iv{font-size:12px;color:' + FG2 + '}',
       ...GRADES.map((g) => '.vb-grade.is-' + g + '{--g-tone:var(' + GRADE_TONE[g] + ');--g-tone-bg:' + tint(GRADE_TONE[g], 12) + ';--g-tone-edge:' + tint(GRADE_TONE[g], 28) + '}'),
       '.vb-keys{margin:auto 0 0;font-size:11.5px;color:' + FG2 + '}',
       '.vb-done{justify-content:center}',
@@ -311,19 +298,19 @@ window.__ModuleLoader__.load({
       '.vb-notice{margin:0 0 10px;font-size:12.5px;color:' + FG2 + '}',
       '.vb-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}',
       '.vb-search{min-width:220px}',
-      '.vb-list{list-style:none;margin:0;padding:6px}',
-      '.vb-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px}',
+      '.vb-list{list-style:none;margin:0 -10px;padding:0}',
+      '.vb-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px}', '.vb-state{font-size:12.5px;color:' + FG2 + ';white-space:nowrap}', '.vb-state.is-due{color:' + FG + ';font-weight:550}',
       '.vb-row:hover{' + GLASS_SOFT + '}',
       '.vb-row-main{flex:1;min-width:0}',
       '.vb-row-head{display:flex;align-items:baseline;gap:8px;font-size:14px}',
       '.vb-row-mean{font-size:12.5px;color:' + FG2 + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.vb-row-actions{display:flex;gap:2px;opacity:0;transition:opacity .12s}',
       '.vb-row:hover .vb-row-actions,.vb-row-actions:focus-within{opacity:1}',
-      '.vb-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start}',
+      '.vb-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:40px;align-items:start}',
       '.vb-books{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}',
-      '.vb-book{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;border-radius:14px;border:1px solid var(--lp-glass-edge);' + GLASS_SOFT + ';color:inherit;text-align:left;cursor:pointer}',
+      '.vb-book{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px;border-radius:12px;border:1px solid var(--lp-glass-edge);background:transparent;color:inherit;text-align:left;cursor:pointer}',
       '.vb-book .lp-progress{align-self:stretch}',
-      '.vb-book.is-active{border-color:var(' + BRAND + ');box-shadow:0 0 0 3px ' + tint(BRAND, 14) + '}',
+      '.vb-book.is-active{border-color:' + FG + ';box-shadow:inset 0 0 0 1px ' + FG + '}',
       '.vb-daily{display:flex;align-items:center;justify-content:space-between;gap:12px}',
       '.vb-daily .lp-select{width:96px}',
       '.vb-chart{display:flex;align-items:flex-end;gap:3px;height:120px}',

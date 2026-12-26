@@ -22,6 +22,7 @@ from pytgcalls.exceptions import CallBusy, CallDeclined, CallDiscarded, TimedOut
 from pytgcalls.types import CallConfig, ChatUpdate, Device, Direction, ExternalMedia
 from pytgcalls.types import MediaStream, RecordStream, StreamFrames
 from pytgcalls.types.raw import AudioParameters
+from dot_voice import DotVoice
 
 
 def load_env(path: Path) -> None:
@@ -109,13 +110,18 @@ class CallSession:
         self.chat_id = chat_id
         self.outbound_id = outbound_id
         self.room_name = f'tg-{chat_id}-{secrets.token_hex(4)}'
-        self.room = rtc.Room()
-        self.source = rtc.AudioSource(SAMPLE_RATE, CHANNELS)
+        self.room = None
+        self.source = None
+        self.dot = None
+        self.dot_pending = b''
         self.outbound: asyncio.Queue[bytes] = asyncio.Queue(maxsize=3000)  # ~30 s of 10 ms frames
         self.tasks: list[asyncio.Task] = []
         self.closed = False
+        self.starting = None
 
     async def _join_room(self) -> None:
+        self.room = rtc.Room()
+        self.source = rtc.AudioSource(SAMPLE_RATE, CHANNELS)
         self.room.on('track_subscribed', self._on_track)
         self.room.on('disconnected', lambda *_: asyncio.ensure_future(self.close()))
         await self.room.connect(LIVEKIT_URL, room_token(self.room_name, self.chat_id))
@@ -124,13 +130,19 @@ class CallSession:
             track, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
         )
 
-    async def start(self) -> None:
-        """Incoming call: join the room first so the agent is ready, then accept the call."""
-        await self._join_room()
+    async def start(self, voice: str) -> None:
+        """Get the destination ready before accepting the Telegram call."""
+        if voice == 'dot':
+            self.dot = DotVoice(self._return_dot_audio)
+            await asyncio.wait_for(self.dot.connect(), timeout=30)
+        else:
+            await self._join_room()
         # Accept the call with an external (frame-fed) audio source, then record the caller.
         await call_py.play(self.chat_id, MediaStream(ExternalMedia.AUDIO, AUDIO_PARAMS))
         await call_py.record(self.chat_id, RecordStream(audio=True, audio_parameters=AUDIO_PARAMS))
         self.tasks.append(asyncio.create_task(self._pump_outbound()))
+        if self.dot:
+            self.tasks.append(asyncio.create_task(self._run_dot()))
 
     async def dial(self, ring_timeout: int) -> None:
         """Outgoing call: ring first and bring the agent in only once the user picks up."""
@@ -146,8 +158,38 @@ class CallSession:
     def push_caller_audio(self, data: bytes) -> None:
         if self.closed or not data:
             return
+        if self.dot:
+            self.dot.send(data)
+            return
+        if self.source is None:
+            return
         frame = rtc.AudioFrame(data, SAMPLE_RATE, CHANNELS, len(data) // (2 * CHANNELS))
         asyncio.ensure_future(self.source.capture_frame(frame))
+
+    def _return_dot_audio(self, data: bytes) -> None:
+        if self.closed:
+            return
+        self.dot_pending += data
+        while len(self.dot_pending) >= FRAME_BYTES:
+            frame, self.dot_pending = self.dot_pending[:FRAME_BYTES], self.dot_pending[FRAME_BYTES:]
+            # Keep at most 300 ms of queued Dot audio during a slow answer or a network stall.
+            if self.outbound.qsize() >= 30:
+                self.outbound.get_nowait()
+            self.outbound.put_nowait(frame)
+
+    async def _run_dot(self) -> None:
+        tasks = {asyncio.create_task(self.dot.pump()), asyncio.create_task(self.dot.wait_closed())}
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        except Exception as error:
+            log.warning('Dot audio ended: %s', type(error).__name__)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await self.close()
 
     def _on_track(self, track: rtc.Track, publication, participant) -> None:
         if track.kind == rtc.TrackKind.KIND_AUDIO and not participant.identity.startswith('tg-'):
@@ -185,14 +227,20 @@ class CallSession:
         if self.closed:
             return
         self.closed = True
-        sessions.pop(self.chat_id, None)
+        current = asyncio.current_task()
+        if self.starting is not None and self.starting is not current:
+            self.starting.cancel()
+            await asyncio.gather(self.starting, return_exceptions=True)
         for task in self.tasks:
-            if task is not asyncio.current_task():
+            if task is not current:
                 task.cancel()
         try:
-            await self.room.disconnect()
-        except Exception:
-            pass
+            if self.dot:
+                await self.dot.close()
+            if self.room:
+                await self.room.disconnect()
+        except Exception as error:
+            log.warning('voice connection cleanup failed: %s', type(error).__name__)
         try:
             await call_py.leave_call(self.chat_id)
         except Exception:
@@ -201,7 +249,10 @@ class CallSession:
             await bridge('call/end', {'room': self.room_name, 'userId': self.chat_id})
         except Exception as error:
             log.warning('call/end failed: %s', error)
-        log.info('call %s closed', self.room_name)
+        finally:
+            if sessions.get(self.chat_id) is self:
+                del sessions[self.chat_id]
+        log.info('call closed')
 
 
 async def reject(chat_id: int) -> None:
@@ -214,21 +265,31 @@ async def reject(chat_id: int) -> None:
 @call_py.on_update(fl.chat_update(ChatUpdate.Status.INCOMING_CALL))
 async def on_incoming(_: PyTgCalls, update: ChatUpdate) -> None:
     chat_id = update.chat_id
-    if chat_id in sessions or sessions:
-        log.info('busy; discarding call from %s', chat_id)
+    if chat_id in sessions:
+        return
+    if sessions:
+        log.info('busy; discarding a second call')
         return await reject(chat_id)
     session = CallSession(chat_id)
+    sessions[chat_id] = session
+    # Return to PyTgCalls so it can dispatch Telegram's call updates while Chrome connects.
+    session.starting = asyncio.create_task(answer_incoming(session))
+
+
+async def answer_incoming(session: CallSession) -> None:
     try:
-        verdict = await bridge('call/start', {'room': session.room_name, 'userId': chat_id})
+        verdict = await bridge('call/start', {'room': session.room_name, 'userId': session.chat_id})
         if not verdict.get('allowed'):
-            log.info('caller %s not allowed', chat_id)
-            return await reject(chat_id)
-        sessions[chat_id] = session
-        await session.start()
-        log.info('call %s answered in room %s', chat_id, session.room_name)
+            log.info('caller not allowed')
+            return await session.close()
+        voice = verdict.get('voice', 'lucy')
+        await session.start(voice)
+        log.info('incoming call answered via %s', voice)
     except Exception:
         log.exception('failed to start call')
         await session.close()
+    finally:
+        session.starting = None
 
 
 @call_py.on_update(fl.chat_update(ChatUpdate.Status.LEFT_CALL))
@@ -256,12 +317,14 @@ async def place_call(job: dict) -> None:
     session = CallSession(chat_id, job['id'])
     outcome, detail = 'answered', ''
     try:
+        if sessions:
+            raise CallBusy()
+        sessions[chat_id] = session
         verdict = await bridge(
             'call/start', {'room': session.room_name, 'userId': chat_id, 'outboundId': job['id']}
         )
         if not verdict.get('allowed'):
             raise RuntimeError('callee is not in the allow list')
-        sessions[chat_id] = session
         try:
             await app.get_users(chat_id)  # makes sure the account knows the peer before dialing
         except Exception as error:
@@ -271,7 +334,8 @@ async def place_call(job: dict) -> None:
     except Exception as error:
         outcome, detail = outcome_of(error), f'{type(error).__name__}: {error}'
         log.warning('outgoing call to %s ended: %s', chat_id, detail)
-        await session.close()
+        if sessions.get(chat_id) is session:
+            await session.close()
     try:
         await bridge('outbound/report', {'id': job['id'], 'outcome': outcome, 'detail': detail})
     except Exception as error:
@@ -297,7 +361,8 @@ async def outbound_loop() -> None:
 async def on_frames(_: PyTgCalls, update: StreamFrames) -> None:
     session = sessions.get(update.chat_id)
     if session and update.frames:
-        session.push_caller_audio(update.frames[0].frame)
+        for frame in update.frames:
+            session.push_caller_audio(frame.frame)
 
 
 async def main() -> None:

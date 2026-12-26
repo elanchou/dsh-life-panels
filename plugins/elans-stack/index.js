@@ -1,11 +1,16 @@
+import { promises as fs } from 'node:fs';
 import { Store, dataFile, registerRoute, registerTool, fetchText, errorText, clip, lanRegistry } from './common.js';
 import { classify } from './capture.js';
+import { describeAlert } from './alerts.js';
+import { createWatcher } from './watch.js';
+import { announce } from './notify.js';
 
 export const inject = ['tools', 'webServer', 'connection'];
 
 // Host half of elans-stack. The grouping of panels happens in the browser, where the member panels register
 // themselves; this half only serves the overview's weather card and remembers the city.
 const ROUTE = '/plugin-api/elans-stack';
+const WATCH_MS = 20 * 1000;
 const WEATHER_TTL = 20 * 60 * 1000;
 const FEATURE_ID = /^[\w:-]{1,60}$/;
 const MAX_DISABLED = 80;
@@ -15,6 +20,41 @@ const PROTECTED = new Set(['elans-overview', 'elans-features']);
 export function apply(ctx) {
   const store = new Store(dataFile('elans-stack'), () => ({ version: 1, city: '', location: null, disabled: [] }));
   const cache = new Map(); // "lat,lon" -> { at, value }
+
+  // Alerts and what was already announced belong to this machine, so they live outside the synced settings file.
+  const watcher = createWatcher({
+    store: new Store(dataFile('elans-watch'), () => ({ version: 1, alerts: [], feed: [], seen: {} })),
+    prices: async (keys) => {
+      const r = await panel('market', { action: 'ticker', keys });
+      return Object.fromEntries(r.items.map((x) => [x.key, x]));
+    },
+    watchKeys: async () => (JSON.parse(await fs.readFile(dataFile('market'), 'utf8')).watchlist || []).map((w) => w.key),
+    reminders: async () => (lanRegistry().runs.has('calendar-reminders') ? (await panel('calendar-reminders', { action: 'list', scope: 'open' })).items : []),
+    notify: announce,
+  });
+  /** Run another panel's operation in this process; throws when it is missing or refuses. */
+  async function panel(id, input) {
+    const entry = lanRegistry().runs.get(id);
+    if (!entry) throw new Error('The ' + id + ' panel is not installed');
+    const r = await entry.run(input, undefined);
+    if (!r || r.ok === false) throw new Error((r && r.error) || id + ' failed');
+    return r;
+  }
+  ctx.effect(() => {
+    const timer = setInterval(() => { watcher.tick().catch((e) => console.warn('elans-stack watch:', errorText(e))); }, WATCH_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, 'elans-stack: watcher');
+
+  async function addAlert(input) {
+    const symbol = String(input.symbol || '').trim().toUpperCase();
+    const value = Number(input.value);
+    if (!/^[A-Z0-9][A-Z0-9.]{0,11}$/.test(symbol)) return { ok: false, error: 'symbol is required, for example BTC or NVDA' };
+    if (!['below', 'above', 'reach', 'move'].includes(input.op)) return { ok: false, error: 'op must be below, above, reach or move' };
+    if (!Number.isFinite(value) || value <= 0 || (input.op === 'move' && value > 100)) return { ok: false, error: 'value must be a positive number' };
+    const r = await watcher.add({ symbol, op: input.op, value, call: input.call === true });
+    return r.ok ? { ...r, text: describeAlert(r.alert) } : r;
+  }
 
   async function geocode(name) {
     const url = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name=' + encodeURIComponent(name);
@@ -51,16 +91,21 @@ export function apply(ctx) {
     if (!text) return { ok: false, error: 'text is required' };
     const c = classify(text);
     if (input.target && TARGET_PLUGIN[input.target] && input.target !== c.target) {
+      delete c.alert;
       // The user picked another destination: keep the text whole.
       Object.assign(c, input.target === 'note' ? { target: 'note', body: text } : input.target === 'reading' ? classify('读 ' + text) : classify('提醒 ' + text));
     }
-    if (input.preview) return { ok: true, preview: c };
+    if (input.preview) return { ok: true, preview: c.alert ? { ...c, title: describeAlert(c.alert) } : c };
+    if (c.target === 'alert') {
+      const r = await addAlert(c.alert);
+      return r.ok ? { ok: true, target: 'alert', plugin: 'elans-stack', id: r.alert.id, saved: { title: r.text, price: r.price }, duplicate: !!r.duplicate } : r;
+    }
     const plugin = TARGET_PLUGIN[c.target];
     const entry = lanRegistry().runs.get(plugin);
     if (!entry) return { ok: false, error: 'The ' + plugin + ' panel is not installed' };
     const args = c.target === 'note' ? { action: 'add', body: c.body }
       : c.target === 'reading' ? { action: 'add', url: c.url, ...(c.notes ? { notes: c.notes } : {}) }
-        : { action: 'add', title: c.title, ...(c.date ? { date: c.date } : {}), ...(c.time ? { time: c.time } : {}), ...(c.repeat ? { repeat: c.repeat } : {}), ...(c.notes ? { notes: c.notes } : {}) };
+        : { action: 'add', title: c.title, ...(c.date ? { date: c.date } : {}), ...(c.time ? { time: c.time } : {}), ...(c.repeat ? { repeat: c.repeat } : {}), ...(c.call ? { call: true } : {}), ...(c.notes ? { notes: c.notes } : {}) };
     if (c.target === 'reading' && !c.url) return { ok: false, error: 'No link found to save for later' };
     const r = await entry.run(args, undefined, { capture: true });
     if (!r || r.ok === false) return { ok: false, error: (r && r.error) || 'save failed' };
@@ -72,6 +117,9 @@ export function apply(ctx) {
     const data = await store.load();
     const action = input.action || 'weather';
     if (action === 'capture') return capture(input);
+    if (action === 'watch') return { ok: true, ...(await watcher.view()) };
+    if (action === 'alert_add') return addAlert(input);
+    if (action === 'alert_remove') return watcher.remove(String(input.id || ''));
     if (action === 'weather') {
       if (!data.location) return { ok: true, city: data.city || '', location: null, weather: null };
       try { return { ok: true, city: data.city, location: data.location, weather: await weather(data.location, !!input.refresh) }; }
@@ -104,7 +152,7 @@ export function apply(ctx) {
   registerRoute(ctx, ROUTE, run, 'elans-stack');
   registerTool(ctx, {
     name: 'quick_capture',
-    description: 'Save one line from Elan into the right panel: a link goes to the reading list, text with a date or time ("明天下午3点 看牙", "周五 交周报", "tomorrow 7pm call mom") becomes a reminder, anything else becomes a note. A leading 记/提醒/读 (note/todo/read) forces the target, or pass target. preview=true only reports where it would go. Returns the target, the saved id and the parsed date and time.',
+    description: 'Save one line from Elan into the right panel: a link goes to the reading list, text with a date or time ("明天下午3点 看牙", "周五 交周报", "tomorrow 7pm call mom") becomes a reminder, a price condition ("BTC 跌破 45000 提醒我") becomes a price alert, anything else becomes a note. A leading 记/提醒/读 (note/todo/read) forces the target, or pass target. preview=true only reports where it would go. Returns the target, the saved id and the parsed date and time.',
     parameters: {
       type: 'object',
       properties: {
@@ -116,4 +164,21 @@ export function apply(ctx) {
       additionalProperties: false,
     },
   }, (input) => capture(input), 'elans-stack');
+  registerTool(ctx, {
+    name: 'price_alerts',
+    description: 'Price alerts for coins and stocks, checked every 20 seconds while DSH runs; a hit shows a system notification and appears over the TV. Actions: list, add (symbol, op, value, optional call), remove (id). op: below or above a price, reach (either side), or move (percent change within one hour). Set call=true only when the user asked to be phoned.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'remove'], description: 'Operation to perform.' },
+        symbol: { type: 'string', description: 'add: ticker such as BTC, ETH or NVDA.' },
+        op: { type: 'string', enum: ['below', 'above', 'reach', 'move'], description: 'add: condition.' },
+        value: { type: 'number', description: 'add: price, or percent for move.' },
+        call: { type: 'boolean', description: 'add: also phone the user.' },
+        id: { type: 'string', description: 'remove: alert id from list.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  }, (input) => (input.action === 'add' ? addAlert(input) : input.action === 'remove' ? watcher.remove(String(input.id || '')) : run({ action: 'watch' })), 'elans-stack');
 }

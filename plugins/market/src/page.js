@@ -1,11 +1,12 @@
     function Panel(props) {
       const t = props.t || ((k) => k);
-      const [data, setData] = useState(null);
+      const [data, setData] = useKept('market.data', null);
       const [error, setError] = useState(null);
       const [refreshing, setRefreshing] = useState(false);
-      const [selected, setSelected] = useState('x:100.SPX');
+      const [picked, setSelected] = useKept('market.selected', '');
+      const [view, setView] = useKept('market.view', 'list');
       const [selectedEx, setSelectedEx] = useState('nyse');
-      const [tab, setTab] = useState('indices');
+      const [tab, setTab] = useKept('market.tab', 'watch');
       const [colors, setColors] = useState(readColors);
       const alive = useRef(true);
 
@@ -30,6 +31,8 @@
         if (data) for (const r of [...data.headline, ...data.indices, ...data.macro, ...cryptoRows, ...items]) m.set(r.key, r);
         return m;
       }, [data, cryptoRows, items]);
+      // Until something is picked, the first thing being watched is what is shown.
+      const selected = picked || (items[0] && items[0].key) || 'c:BTC';
       const watched = items.find((i) => i.key === selected) || null;
       const sheet = watched || rowOf.get(selected) || { key: selected, name: selected, nameEn: selected, kind: 'stock', quote: null };
 
@@ -51,40 +54,27 @@
         try { await call({ action: 'remove', id: item.key }); await load(); } catch (e) { setError(t('saveFailed', { error: e.message })); }
       };
 
-      const tabs = [['indices', t('indices')], ['macro', t('macro')]];
-      const listRows = tab === 'indices' ? (data ? data.indices : []) : (data ? data.macro : []);
-      const headline = (data && data.headline) || [];
-      const at = data ? new Date(data.at).toLocaleTimeString(isZh(t) ? 'zh-CN' : 'en-US', { hour12: false }) : '';
+      const lists = { watch: items, crypto: cryptoRows, indices: (data && data.indices) || [], macro: (data && data.macro) || [] };
+      const at = data ? new Date(data.at).toLocaleTimeString(isZh(t) ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+      const skel = (n, height) => Array.from({ length: n }, (_, i) => h('div', { key: i, className: 'lp-skel', style: { height, margin: '8px 0' } }));
 
-      return h('div', { className: 'mkd', 'data-colors': colors === 'down' ? 'down' : 'up' },
-        h('style', null, CSS + CSS2),
-        h('div', { className: 'mkd-wrap' },
-          h('header', { className: 'mkd-head' },
-            h('div', null, h('h2', { className: 'mkd-title' }, t('title')), h('p', { className: 'mkd-sub' }, t('subtitle') + (at ? ' · ' + t('updated', { t: at }) : '') + (data ? ' · ' + t('openNow', { n: data.openCount }) : ''))),
-            h('div', { className: 'mkd-bar' },
-              h('div', { className: 'mkd-seg', role: 'group', 'aria-label': t('colorTitle'), title: t('colorTitle') },
-                [['up', 'colorUp'], ['down', 'colorDown']].map(([c, k]) => h('button', { key: c, type: 'button', 'aria-pressed': colors === c, onClick: () => flip(c) }, t(k)))),
-              h('button', { className: 'mkd-btn', type: 'button', disabled: refreshing, onClick: () => load(true) }, t('refresh')))),
-          error ? h('div', { className: 'mkd-bad', role: 'alert' }, h('span', null, error), h('button', { type: 'button', onClick: () => load(true) }, t('retry'))) : null,
-          data && data.stale ? h('div', { className: 'mkd-note' }, t('stale')) : null,
-          !data ? h('div', { className: 'mkd-err' }, '…') : h(React.Fragment, null,
-            h(GlobeHero, { t, exchanges, selectedEx, onPick: pickExchange }),
-            h('div', { className: 'mkd-idx' }, headline.map((r) => h('button', { key: r.key, type: 'button', className: 'mkd-card', 'aria-pressed': r.key === selected, onClick: () => select(r.key) },
-              h('div', { className: 'mkd-cn' }, nameOf(t, r)),
-              h('div', { className: 'mkd-cp mkd-num' }, fmtPrice(r.quote)),
-              h('div', { className: 'mkd-num ' + (r.quote ? tone(r.quote.pct) : '') }, r.quote ? pctText(r.quote.pct) : '\u00a0')))),
-            h('div', { className: 'mkd-cols' },
-              h('div', { className: 'mkd-col' },
-                h(Detail, { key: sheet.key, t, item: sheet, watched: !!watched, onSaved: () => load(), onRemove: removeItem, onAdd: async (k) => { const f = await addSymbol(k); if (f) setError(f); }, onError: setError }),
+      return h('div', { className: 'lp-root mkd', 'data-colors': colors === 'down' ? 'down' : 'up' },
+        h('style', null, KIT_CSS + CSS + CSS2),
+        h('div', { className: 'lp-inner' },
+          h(Head, { title: t('title'), note: data && data.openCount ? t('openNow', { n: data.openCount }) : null },
+            h(Tabs, { value: view, onChange: setView, items: [{ id: 'list', label: t('viewList') }, { id: 'map', label: t('viewMap') }] }),
+            h('button', { type: 'button', className: 'mkd-colors', title: t('colorTitle'), onClick: () => flip(colors === 'down' ? 'up' : 'down') }, h('i', { className: 'is-u' }), h('i', { className: 'is-d' }), t(colors === 'down' ? 'colorDown' : 'colorUp')),
+            h('button', { type: 'button', className: 'lp-round', disabled: refreshing, onClick: () => load(true), title: t('refresh') + (at ? '  ' + t('updated', { t: at }) : ''), 'aria-label': t('refresh') }, h(Icon, { name: 'refresh', size: 16, className: refreshing ? 'lp-spin' : undefined }))),
+          h(ErrorBar, { error, onRetry: () => load(true), retryLabel: t('retry') }),
+          data && data.stale ? h('p', { className: 'mkd-mu mkd-stale' }, t('stale')) : null,
+          view === 'map' ? (data ? h(GlobeHero, { t, exchanges, selectedEx, onPick: pickExchange }) : h('div', { className: 'lp-skel', style: { height: 520 } }))
+            : h('div', { className: 'mkd-cols' },
+              h('aside', { className: 'mkd-lists' },
+                h(Finder, { t, onAdd: addSymbol, onOpen: select }),
+                h(Tabs, { value: tab, onChange: setTab, items: [['watch', 'tabWatch'], ['crypto', 'tabCrypto'], ['indices', 'tabIndices'], ['macro', 'tabMacro']].map(([id, k]) => ({ id, label: t(k) })) }),
+                !data ? h('div', null, skel(9, 34)) : lists[tab].length ? h(QuoteRows, { t, rows: lists[tab], selected, select }) : h('p', { className: 'mkd-mu mkd-none' }, t('empty'))),
+              h('div', { className: 'mkd-main' },
+                data ? h(Detail, { key: sheet.key, t, item: sheet, watched: !!watched, onSaved: () => load(), onRemove: removeItem, onAdd: async (k) => { const f = await addSymbol(k); if (f) setError(f); }, onError: setError }) : h('div', null, skel(1, 48), skel(1, 320)),
                 h(News, { t, selected }),
-                h('section', { className: 'mkd-panel' },
-                  h('div', { className: 'mkd-ph' }, h('div', { className: 'mkd-seg', role: 'tablist' }, tabs.map(([k, label]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-pressed': tab === k, onClick: () => setTab(k) }, label)))),
-                  h(QuoteRows, { t, rows: listRows, selected, select }))),
-              h('div', { className: 'mkd-col' },
-                h(Watch, { t, items, selected, select, onAdd: addSymbol }),
-                h('section', { className: 'mkd-panel' },
-                  h('div', { className: 'mkd-ph' }, h('b', null, t('crypto')), h('span', { className: 'mkd-mu' }, t('crypto24h'))),
-                  h(QuoteRows, { t, rows: cryptoRows, selected, select }))))),
-          h('p', { className: 'mkd-foot' }, t('delayed')),
-          h('p', { className: 'mkd-foot' }, t('hint'))));
+                h('p', { className: 'mkd-mu mkd-foot' }, t('delayed'))))));
     }
