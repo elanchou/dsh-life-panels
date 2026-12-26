@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { normalizeConfig } from '../lib/config.js';
-import { buildBriefing, createOutbound } from '../lib/outbound.js';
+import { buildBriefing, buildSpeech, createOutbound } from '../lib/outbound.js';
 
 const task = { id: 't1', title: '订机票', state: 'waiting', summary: '要选哪个航班?' };
 const make = (raw = {}) => {
@@ -65,4 +65,11 @@ test('briefing is written in the configured language', () => {
   assert.match(buildBriefing('zh', { manual: false, tasks }), /需要用户确认/);
   assert.match(buildBriefing('en', { manual: false, tasks }), /needs the user/);
   assert.match(buildBriefing('en', { manual: true, tasks: [] }), /Call me/);
+});
+
+test('what is read out before Muse joins has the facts and nothing when there are none', () => {
+  const tasks = [{ title: '订机票', reason: 'waiting', summary: '选好了周五的航班。' }, { title: '闲着', state: 'running' }];
+  assert.equal(buildSpeech('zh', { note: '', tasks, assistantName: 'Lucy' }), '你好，我是 Lucy。任务「订机票」需要你确认：选好了周五的航班。下面为你接通 Muse。');
+  assert.equal(buildSpeech('en', { note: 'BTC is at 90k.', tasks: [], assistantName: 'Lucy' }), 'Hello, this is Lucy. BTC is at 90k. Connecting you to Muse.');
+  assert.equal(buildSpeech('zh', { note: '', tasks: [tasks[1]], assistantName: 'Lucy' }), '');
 });

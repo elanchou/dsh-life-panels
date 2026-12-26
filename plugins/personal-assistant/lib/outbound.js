@@ -50,6 +50,21 @@ export function buildBriefing(language, { manual, note, tasks }) {
   return lines.join('\n');
 }
 
+/** What is read out when the user picks up a call that Muse takes over: only facts, since Muse does not know them. */
+export function buildSpeech(language, { note, tasks, assistantName }) {
+  const zh = language !== 'en';
+  const state = zh ? { waiting: '需要你确认', done: '已经完成', failed: '没有完成' } : { waiting: 'needs your answer', done: 'is finished', failed: 'did not finish' };
+  const told = tasks.filter((task) => state[task.reason]).slice(0, 4).map((task) => {
+    const summary = clip(task.summary, 120);
+    return zh ? `任务「${clip(task.title, 60)}」${state[task.reason]}${summary ? `：${summary}` : ''}` : `The task "${clip(task.title, 60)}" ${state[task.reason]}${summary ? `: ${summary}` : ''}`;
+  });
+  const lines = [clip(note, 500), ...told].filter(Boolean);
+  if (!lines.length) return '';
+  const stop = zh ? '。' : '. ';
+  const all = [zh ? `你好，我是 ${assistantName}` : `Hello, this is ${assistantName}`, ...lines, zh ? '下面为你接通 Muse' : 'Connecting you to Muse'];
+  return all.map((line) => line.replace(/[。.\s]+$/, '')).join(stop) + stop.trim();
+}
+
 /**
  * Queue and policy for calls the assistant places. The Telegram gateway polls `claim()`,
  * dials, and reports the outcome with `report()`; nothing here touches the network.

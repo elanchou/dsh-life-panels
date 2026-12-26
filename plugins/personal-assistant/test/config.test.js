@@ -26,3 +26,7 @@ test('callback target prefers an allowed callbackUser, else the first caller', (
   assert.equal(callbackTarget(normalizeConfig({ allowedCallers: ['111', '222'], callbackUser: '999' })), '111');
   assert.equal(callbackTarget(normalizeConfig({})), undefined);
 });
+
+test('only known voices are kept', () => {
+  assert.deepEqual(['muse', 'dot', 'lucy', 'siri', undefined].map((incomingVoice) => normalizeConfig({ incomingVoice }).incomingVoice), ['muse', 'dot', 'lucy', 'lucy', 'lucy']);
+});

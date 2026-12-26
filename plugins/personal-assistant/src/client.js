@@ -13,10 +13,16 @@ window.__ModuleLoader__.load({
       en: {
         panel: 'Personal Assistant', tab: 'Assistant', title: 'Lucy', subtitle: 'Call the Telegram account, talk it through, hang up. The to-dos land here and DSH gets to work.',
         dotSubtitle: 'Call Lucy on Telegram to talk to your ChatGPT Dot through this Mac.',
+        museSubtitle: 'Call Lucy on Telegram to talk to Muse through this Mac.',
+        pg_setup_muse: 'Set up Muse', pg_setup_dot: 'Set up Dot', pg_again: 'Sign in again', pg_fail: 'Setup did not finish',
+        pg_open_muse: 'Follow the two steps at the top of the Chrome window', pg_open_dot: 'Sign in and open your Dot in the Chrome window',
+        pg_todo_muse: 'Needed once: sign in to Muse, then press its call button and its hang-up button.', pg_todo_dot: 'Needed once: sign in to ChatGPT and open your Dot.',
+        pg_hidden: 'Signed in. Runs in the background, no window needed.', pg_window: 'Signed in. This site does not work without a window, so one is kept minimized.', pg_signin: 'The sign-in has expired. Sign in again in the Chrome window, or press the button.',
         online: 'Voice online', offline: 'Voice offline', starting: 'Starting',
         tab_board: 'Board', tab_calls: 'Calls', tab_system: 'System',
         col_running: 'In progress', col_waiting: 'Needs you', col_done: 'Done', col_failed: 'Stopped',
         empty_board: 'No tasks yet', empty_hint: 'Call Lucy, tell her what to take care of, then hang up. Her to-do list shows up here as a task.',
+        empty_hint_muse: 'Tasks from DSH show up here. Calls with Muse do not create tasks.',
         empty_col: 'Nothing here', open: 'Open session', dismiss: 'Remove', items: 'items', more: 'more',
         st_queued: 'Queued', st_running: 'Working', st_waiting: 'Needs your approval', st_done: 'Done', st_failed: 'Failed', st_stopped: 'Stopped',
         calls_active: 'On the line', calls_none: 'Nobody is on the line.', session: 'DSH session attached', waiting: 'Waiting for a request',
@@ -35,10 +41,16 @@ window.__ModuleLoader__.load({
       zh: {
         panel: '私人助理', tab: '语音助手', title: 'Lucy', subtitle: '给 Telegram 小号打电话，把事情说完就挂断。待办会出现在这里，DSH 随即开始处理。',
         dotSubtitle: '在 Telegram 给 Lucy 打电话，通过这台 Mac 和你的 ChatGPT Dot 通话。',
+        museSubtitle: '在 Telegram 给 Lucy 打电话，通过这台 Mac 和 Muse 通话。',
+        pg_setup_muse: '设置 Muse', pg_setup_dot: '设置 Dot', pg_again: '重新登录', pg_fail: '设置没有完成',
+        pg_open_muse: '按 Chrome 窗口顶部的提示点两下', pg_open_dot: '在 Chrome 窗口里登录并打开你的 Dot',
+        pg_todo_muse: '只需一次：登录 Muse，然后各点一下网页上的拨号和挂断按钮。', pg_todo_dot: '只需一次：登录 ChatGPT，打开你的 Dot。',
+        pg_hidden: '已登录，在后台运行，不用开着窗口。', pg_window: '已登录。这个网站不接受隐藏运行，所以留了一个最小化的窗口。', pg_signin: '登录已过期。请在弹出的 Chrome 窗口里登录，或点按钮重新登录。',
         online: '语音在线', offline: '语音离线', starting: '启动中',
         tab_board: '任务看板', tab_calls: '通话', tab_system: '系统',
         col_running: '进行中', col_waiting: '等你确认', col_done: '已完成', col_failed: '未完成',
         empty_board: '还没有任务', empty_hint: '打电话给 Lucy，告诉她要处理什么，然后挂断。她整理的待办会作为任务出现在这里。',
+        empty_hint_muse: 'DSH 的任务会显示在这里。和 Muse 的通话不会自动生成任务。',
         empty_col: '暂无', open: '打开会话', dismiss: '移除', items: '项', more: '更多',
         st_queued: '排队中', st_running: '处理中', st_waiting: '等你批准', st_done: '已完成', st_failed: '失败', st_stopped: '已中止',
         calls_active: '正在通话', calls_none: '当前没有人在通话。', session: '已关联 DSH 会话', waiting: '等待指令',
@@ -189,7 +201,7 @@ window.__ModuleLoader__.load({
         h('button', { className: 'lkt-btn', onClick: (e) => { e.stopPropagation(); onDismiss(task.id); } }, t('dismiss'))));
     }
 
-    function Board({ t, ctx }) {
+    function Board({ t, ctx, voice }) {
       const [state, refresh] = usePoll(API + '/tasks', 3000);
       const tasks = (state.data && state.data.tasks) || [];
       const open = (id) => { try { ctx.uiWorkspace.openSession(id); } catch { /* panel stays */ } };
@@ -206,7 +218,7 @@ window.__ModuleLoader__.load({
       };
       if (state.failed && !state.data) return h('div', { className: 'lkt-err' }, t('loadError'), h('button', { className: 'lkt-btn', style: { opacity: 1 }, onClick: refresh }, t('retry')));
       if (state.data && tasks.length === 0) {
-        return h('div', { className: 'lkt-empty' }, h('b', null, t('empty_board')), h('p', null, t('empty_hint')));
+        return h('div', { className: 'lkt-empty' }, h('b', null, t('empty_board')), h('p', null, t(voice === 'muse' ? 'empty_hint_muse' : 'empty_hint')));
       }
       return h('div', null, removeError ? h('div', { className: 'lkt-note', role: 'alert', style: { color: 'var(--lkt-bad)', marginBottom: 8 } }, removeError) : null, h('div', { className: 'lkt-board' }, COLUMNS.map((col) => {
         const items = tasks.filter((task) => col.states.includes(task.state));
@@ -246,7 +258,7 @@ window.__ModuleLoader__.load({
         { key: 'allowedCallers', type: 'list', zh: ['允许的 Telegram 用户 ID', '每行一个。只有这些人能打进来，也只会打给他们。留空则拒绝所有来电，并关闭主动来电。'], en: ['Allowed Telegram user ids', 'One per line. Only these people can call in or be called. Empty rejects every call and turns outgoing calls off.'] },
         { key: 'callbackUser', type: 'text', zh: ['主动来电打给', '填上面列表中的一个 ID。留空则打给列表第一个。'], en: ['Call back', 'One of the ids above. Empty uses the first one.'] },
         { key: 'assistantName', type: 'text', zh: ['助理名字', '通话中她对自己的称呼。'], en: ['Assistant name', 'How she refers to herself on calls.'] },
-        { key: 'incomingVoice', type: 'select', options: ['lucy', 'dot'], zh: ['我的来电接到', 'Dot 使用这台 Mac 上单独登录的 Chrome。只接通「主动来电打给」设置的 Telegram 账号。'], en: ['Route my incoming calls to', 'Dot uses a dedicated Chrome sign-in on this Mac. Applies to the Telegram account in Call back.'] },
+        { key: 'incomingVoice', type: 'select', options: ['lucy', 'muse', 'dot'], zh: ['通话由谁接', 'Muse 和 Dot 在插件自己的 Chrome 里登录一次，之后在后台运行，只接通「主动来电打给」设置的 Telegram 账号。选 Muse 后主动来电也由它接，不再需要 LiveKit。'], en: ['Who answers', 'Muse and Dot are signed in once in the plugin\'s own Chrome and then run in the background. They only answer the Telegram account in Call back. With Muse, outgoing calls use it too and LiveKit is not needed.'] },
         { key: 'language', type: 'select', options: ['zh', 'en'], zh: ['通话语言', '决定语音识别、发音和说话风格。'], en: ['Conversation language', 'Sets speech recognition, voice and persona.'] },
         { key: 'extraInstructions', type: 'area', zh: ['额外要求', '追加到助理提示词末尾，比如称呼、口头禅、禁忌话题。'], en: ['Extra instructions', 'Appended to the assistant prompt: how to address you, tone, topics to avoid.'] },
       ] },
@@ -266,11 +278,11 @@ window.__ModuleLoader__.load({
 
     const ADVANCED = [
       { key: 'autoStart', type: 'bool', zh: ['随插件自动启动', '关闭后需要自己运行语音进程和网关。'], en: ['Start with the plugin', 'Turn off to run the voice agent and gateway yourself.'] },
-      { key: 'sttModel', type: 'text', zh: ['语音识别模型', 'LiveKit Inference 模型名。'], en: ['Speech-to-text model', 'LiveKit Inference model id.'] },
-      { key: 'llmModel', type: 'text', zh: ['对话模型', 'LiveKit Inference 模型名。'], en: ['Language model', 'LiveKit Inference model id.'] },
-      { key: 'ttsModel', type: 'text', zh: ['语音合成模型', 'LiveKit Inference 模型名。'], en: ['Text-to-speech model', 'LiveKit Inference model id.'] },
-      { key: 'ttsVoice', type: 'text', zh: ['音色 ID', '语音合成模型对应的音色。'], en: ['Voice id', 'Voice for the text-to-speech model.'] },
-      { key: 'agentName', type: 'text', zh: ['LiveKit 智能体名称', '房间派发使用的名称，一般不用改。'], en: ['LiveKit agent name', 'Used to dispatch rooms. Rarely needs changing.'] },
+      { key: 'sttModel', livekit: true, type: 'text', zh: ['语音识别模型', 'LiveKit Inference 模型名。'], en: ['Speech-to-text model', 'LiveKit Inference model id.'] },
+      { key: 'llmModel', livekit: true, type: 'text', zh: ['对话模型', 'LiveKit Inference 模型名。'], en: ['Language model', 'LiveKit Inference model id.'] },
+      { key: 'ttsModel', livekit: true, type: 'text', zh: ['语音合成模型', 'LiveKit Inference 模型名。'], en: ['Text-to-speech model', 'LiveKit Inference model id.'] },
+      { key: 'ttsVoice', livekit: true, type: 'text', zh: ['音色 ID', '语音合成模型对应的音色。'], en: ['Voice id', 'Voice for the text-to-speech model.'] },
+      { key: 'agentName', livekit: true, type: 'text', zh: ['LiveKit 智能体名称', '房间派发使用的名称，一般不用改。'], en: ['LiveKit agent name', 'Used to dispatch rooms. Rarely needs changing.'] },
       { key: 'telegramSession', type: 'text', zh: ['Telegram 登录文件名', '对应 worker 目录下的 .session 文件。'], en: ['Telegram session name', 'The .session file in the worker directory.'] },
       { key: 'nodePath', type: 'text', zh: ['node 路径', '找不到 node 时才填。'], en: ['node path', 'Only if node is not on PATH.'] },
       { key: 'npmPath', type: 'text', zh: ['npm 路径', '找不到 npm 时才填。'], en: ['npm path', 'Only if npm is not on PATH.'] },
@@ -294,7 +306,7 @@ window.__ModuleLoader__.load({
         input = h('textarea', { id, className: 'lkt-ta', value: value == null ? '' : value, onChange: (e) => set(f.key, e.target.value), spellCheck: false });
       } else if (f.type === 'select') {
         input = h('select', { id, className: 'lkt-sel', value, onChange: (e) => set(f.key, e.target.value) },
-          f.options.map((o) => h('option', { key: o, value: o }, { zh: '中文', en: 'English', lucy: 'Lucy', dot: 'ChatGPT Dot' }[o] ?? o)));
+          f.options.map((o) => h('option', { key: o, value: o }, { zh: '中文', en: 'English', lucy: 'Lucy (LiveKit)', dot: 'ChatGPT Dot', muse: 'Muse' }[o] ?? o)));
       } else if (f.type === 'multi') {
         input = h('div', { className: 'lkt-checks', role: 'group', 'aria-labelledby': id }, f.options.map((o) => h('label', { key: o },
           h('input', { type: 'checkbox', checked: (value || []).includes(o), onChange: (e) => set(f.key, e.target.checked ? [...(value || []), o] : (value || []).filter((x) => x !== o)) }),
@@ -339,7 +351,7 @@ window.__ModuleLoader__.load({
         GROUPS.map((g) => h('section', { key: g.id, className: 'lkt-group' }, h('h3', null, zh ? g.zh : g.en),
           g.fields.map((f) => h(Field, { key: f.key, f, form, set, zh, idPrefix: 'lkt-f-' })))),
         h('details', { className: 'lkt-group lkt-adv' }, h('summary', null, zh ? '高级' : 'Advanced'),
-          ADVANCED.map((f) => h(Field, { key: f.key, f, form, set, zh, idPrefix: 'lkt-f-' })),
+          ADVANCED.filter((f) => !f.livekit || form.incomingVoice !== 'muse').map((f) => h(Field, { key: f.key, f, form, set, zh, idPrefix: 'lkt-f-' })),
           h('div', { className: 'lkt-field' }, h('span', { className: 'lkt-lab' }, zh ? '凭据' : 'Credentials',
             h('span', { className: 'lkt-hint' }, zh ? '密钥存放在 DSH 凭据库里，这里只显示是否已配置。' : 'Secrets live in the DSH credential store. Only their presence is shown.')),
             h('div', { className: 'lkt-creds' }, state.data.credentials.map((c) => h(Row, { key: c.ref, label: c.label + ' · ' + c.ref },
@@ -374,7 +386,7 @@ window.__ModuleLoader__.load({
           h('h3', null, t('calls_active')),
           data.activeCalls.length === 0 ? h('div', { className: 'lkt-none' }, t('calls_none'))
             : data.activeCalls.map((call, i) => h(Row, { key: i, label: call.from + ' · ' + new Date(call.startedAt).toLocaleTimeString() },
-              call.voice === 'dot' ? 'ChatGPT Dot' : call.hasSession ? t('session') : t('waiting')))),
+              call.voice === 'dot' ? 'ChatGPT Dot' : call.voice === 'muse' ? 'Muse' : call.hasSession ? t('session') : t('waiting')))),
         h('div', { className: 'lkt-sec' },
           h('h3', null, t('events')),
           data.events.length === 0 ? h('div', { className: 'lkt-none' }, t('noEvents'))
@@ -385,13 +397,14 @@ window.__ModuleLoader__.load({
     }
 
     function System({ t, data }) {
-      const services = [['gateway', 'gateway'], ['agent', 'voice']];
+      const services = [['gateway', 'gateway'], ['agent', 'voice']].filter(([key]) => data.workers?.needed?.includes(key) ?? true);
       return h('div', { className: 'lkt-cols2' },
         h('div', { className: 'lkt-sec' },
           h('h3', null, t('api')),
           h('code', { className: 'lkt-code' }, window.location.origin + data.apiPath),
           h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 } }, t('apiHint')),
-          h(Row, { label: t('agent') }, data.agentName),
+          data.page ? h(PageSetup, { t, page: data.page }) : null,
+          data.incomingVoice !== 'muse' ? h(Row, { label: t('agent') }, data.agentName) : null,
           h(Row, { label: t('allow') }, String(data.allowedCallers)),
           h(Row, { label: t('creds') }, h('span', { style: { display: 'inline-flex', gap: 8, alignItems: 'center' } },
             h('i', { className: 'lkt-dot', 'data-on': data.bridgeToken.configured ? 1 : 0, 'data-warn': data.bridgeToken.configured ? 0 : 1 }),
@@ -407,6 +420,28 @@ window.__ModuleLoader__.load({
               svc.reason ? h('div', { style: { color: 'var(--lkt-bad)', fontSize: 12 } }, svc.reason) : null,
               svc.logs.length ? h('pre', { className: 'lkt-pre' }, svc.logs.filter((l) => !l.includes('objc[')).slice(-5).map((l) => l.slice(0, 220)).join('\n')) : null);
           })));
+    }
+
+    /** Sign-in and state of the voice page. One press opens Chrome; nothing else ever needs its window. */
+    function PageSetup({ t, page }) {
+      const [error, setError] = React.useState('');
+      const [opened, setOpened] = React.useState(false);
+      React.useEffect(() => { if (page.running) setOpened(false); }, [page.running]);
+      const press = async () => {
+        setError(''); setOpened(true);
+        try {
+          const response = await fetch(API + '/page/setup', { method: 'POST', headers: HEADERS, body: '{}' });
+          if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || String(response.status));
+        } catch (e) { setOpened(false); setError(String(e && e.message || e)); }
+      };
+      const busy = opened || page.running;
+      const problem = error || page.error || (page.state === 'signin' ? t('pg_signin') : '');
+      const fine = page.ready && page.state !== 'signin';
+      const said = ['hidden', 'window'].includes(page.state) ? t('pg_' + page.state) : '';
+      return h('div', { className: 'lkt-actions', style: { flexWrap: 'wrap' } },
+        h('button', { className: fine ? 'lkt-btn' : 'lkt-call', style: fine ? { opacity: 1 } : null, disabled: busy, onClick: press }, t(page.ready ? 'pg_again' : 'pg_setup_' + page.voice)),
+        h('span', { className: 'lkt-note', role: 'status', style: problem && !busy ? { color: 'var(--lkt-bad)' } : null },
+          busy ? t('pg_open_' + page.voice) : error || page.error ? t('pg_fail') + ': ' + problem : problem || (page.ready ? said : t('pg_todo_' + page.voice))));
     }
 
     function CallMe({ t, data, refresh }) {
@@ -445,21 +480,21 @@ window.__ModuleLoader__.load({
       const [status, refreshStatus] = usePoll(API + '/status', 4000);
       const [tasks] = usePoll(API + '/tasks', 6000);
       const data = status.data;
-      const online = data && data.workers && data.workers.agent && data.workers.gateway
-        && data.workers.agent.state === 'running' && data.workers.gateway.state === 'running';
+      const needed = (data && data.workers && (data.workers.needed || ['agent', 'gateway']).map((name) => data.workers[name])) || [];
+      const online = needed.length > 0 && needed.every((worker) => worker && worker.state === 'running');
       const starting = data && data.workers && !online
-        && ['preparing', 'backoff', 'blocked'].some((s) => data.workers.agent.state === s || data.workers.gateway.state === s);
+        && needed.some((worker) => worker && ['preparing', 'backoff', 'blocked'].includes(worker.state));
       const waiting = ((tasks.data && tasks.data.tasks) || []).filter((task) => task.state === 'waiting').length;
       const tabs = [['board', t('tab_board'), waiting], ['calls', t('tab_calls'), data ? data.activeCalls.length : 0], ['system', t('tab_system'), 0]];
       let body = null;
-      if (tab === 'board') body = h(Board, { t, ctx });
+      if (tab === 'board') body = h(Board, { t, ctx, voice: data?.incomingVoice });
       else if (status.failed && !data) body = h('div', { className: 'lkt-err' }, t('loadError'));
       else if (data) body = tab === 'calls' ? h(Calls, { t, data }) : h(System, { t, data });
       return h('div', { className: 'lkt' },
         h('style', null, CSS + SETTINGS_CSS),
         h('div', { className: 'lkt-wrap' },
           h('header', { className: 'lkt-head' },
-            h('div', null, h('h2', { className: 'lkt-title' }, (data && data.assistantName) || t('title')), h('p', { className: 'lkt-sub' }, t(data?.incomingVoice === 'dot' ? 'dotSubtitle' : 'subtitle'))),
+            h('div', null, h('h2', { className: 'lkt-title' }, (data && data.assistantName) || t('title')), h('p', { className: 'lkt-sub' }, t({ dot: 'dotSubtitle', muse: 'museSubtitle' }[data?.incomingVoice] || 'subtitle'))),
             h('div', { className: 'lkt-actions' },
               h(CallMe, { t, data: online ? data : data && { ...data, outbound: { ...data.outbound, target: 'missing' } }, refresh: refreshStatus }),
               data ? h('span', { className: 'lkt-pill' },
@@ -471,6 +506,7 @@ window.__ModuleLoader__.load({
               }, h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
                 h('circle', { cx: 12, cy: 12, r: 3 }),
                 h('path', { d: 'M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' }))))),
+          data && data.page && view !== 'settings' && tab !== 'system' && (!data.page.ready || data.page.running || data.page.state === 'signin') ? h(PageSetup, { t, page: data.page }) : null,
           view === 'settings' ? h(Settings, { t, onBack: () => setView('main') }) : null,
           view === 'settings' ? null : h('nav', { className: 'lkt-tabs', role: 'tablist' }, tabs.map(([key, label, count]) => h('button', {
             key, role: 'tab', className: 'lkt-tab', 'aria-selected': tab === key, onClick: () => setTab(key),

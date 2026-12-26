@@ -42,3 +42,8 @@ jobs:
           python-version: '3.12'
       - name: Compile
         run: python -m py_compile plugins/personal-assistant/worker/*.py
+      - name: Muse voice bridge in a real browser
+        run: |
+          pip install 'playwright>=1.55,<2'
+          python -m playwright install --with-deps chromium
+          xvfb-run -a python -m unittest -v plugins/personal-assistant/test/muse_voice_test.py

@@ -54,3 +54,30 @@ test('only the callback user with valid worker credentials is routed to Dot', as
   assert.equal((await call(100)).body.voice, 'lucy');
   assert.equal((await call(200)).body.voice, 'dot');
 });
+
+test('Muse answers the callback user and nobody else', async () => {
+  const config = { allowedCallers: ['100', '200'], callbackUser: '200', incomingVoice: 'muse', language: 'zh', assistantName: 'Lucy' };
+  const ctx = { credentials: { resolve: async () => ({ value: 'test-secret' }) } };
+  const bridge = createBridge(ctx, () => config);
+
+  async function call(userId, token = 'test-secret') {
+    const req = Readable.from([Buffer.from(JSON.stringify({ room: 'test-room-' + userId, userId }))]);
+    req.method = 'POST';
+    req.url = '/livekit-telegram/api/call/start';
+    req.socket = { remoteAddress: '127.0.0.1' };
+    req.headers = { authorization: 'Bearer ' + token };
+    const response = {};
+    await bridge.handleApi(req, {
+      writeHead(status) { response.status = status; },
+      end(data) { response.body = JSON.parse(data); },
+    });
+    return response;
+  }
+
+  assert.equal((await call(200, 'wrong')).status, 401);
+  assert.equal((await call(300)).body.allowed, false);
+  assert.deepEqual((await call(100)).body, { allowed: false }, 'an allowed caller must not reach a Muse signed in as somebody else');
+  assert.equal((await call(200)).body.voice, 'muse');
+  config.incomingVoice = 'lucy';
+  assert.equal((await call(100)).body.voice, 'lucy');
+});

@@ -4,6 +4,7 @@ A voice assistant plugin for DeepSeek Harness (DSH). Call a Telegram account and
 
 ```
 You <-> Telegram call <-> gateway (py-tgcalls) <-> LiveKit room <-> voice agent <-> DSH
+                                              or <-> Muse or Dot in a background Chrome on this Mac
 ```
 
 - **Inbound.** You phone the assistant's Telegram account. When you hang up, the to-dos you gave are extracted and handed to a fresh DSH session.
@@ -14,7 +15,7 @@ You <-> Telegram call <-> gateway (py-tgcalls) <-> LiveKit room <-> voice agent 
 ## Requirements
 
 - DSH with the Web GUI.
-- A [LiveKit Cloud](https://cloud.livekit.io) project (the voice models run on LiveKit Inference).
+- A [LiveKit Cloud](https://cloud.livekit.io) project (the voice models run on LiveKit Inference). Not needed when [Muse](#talk-to-muse-instead-of-livekit) answers.
 - A spare Telegram **user** account (see the warning below) and its `api_id` / `api_hash` from <https://my.telegram.org>.
 - Node.js 20+, npm, and Python 3.10+ on the machine that runs DSH.
 
@@ -51,18 +52,35 @@ You <-> Telegram call <-> gateway (py-tgcalls) <-> LiveKit room <-> voice agent 
 - **Call out.** Press **Call me** on the board, or let task events trigger it (`callOn`). The briefing covers the tasks that triggered the call and the current board. If you answer a task that was waiting, the assistant passes your answer to that session.
 - **After the call.** Hang up and the to-dos appear as a task within seconds.
 
-### Receive a Telegram call on ChatGPT Dot
+### Talk to Muse instead of LiveKit
 
-On a Mac with Google Chrome, save **Route my incoming calls to → ChatGPT Dot** in Lucy's settings. The gateway installs its browser dependency. After it starts, run the one-time setup:
+On a Mac with Google Chrome, choose **Who answers → Muse** in the settings and save. LiveKit is then not used: no LiveKit credentials, and no voice agent process. Press **Set up Muse** on the assistant page once:
 
-```sh
-cd "${DSH_HOME:-$HOME/.dsh}/personal-assistant/worker"
-.venv/bin/python dot_voice.py --setup
-```
+1. A Chrome window opens. Sign in to Muse and open the page that can place a call, then press "开始记录" in the bar at the top.
+2. Press the page's call button, wait for the call to connect, and press its hang-up button.
 
-Sign in to ChatGPT in the dedicated Chrome window and open your Dot. Then call Lucy's Telegram account from the Telegram account configured under **Call back**. Lucy answers when the Dot call is ready. Hanging up on either side ends the call. The Mac must be awake and running DSH. Restore **Lucy** in settings to return your incoming calls to the DSH voice agent.
+The bridge remembers the page's address and those two buttons (in `muse-target.json`), so if the page changes its layout, running the setup again is enough.
 
-The bridge opens the Dot's normal call UI and exchanges audio directly with the Telegram gateway. The dedicated Chrome profile stays on this Mac. These calls use the Dot's conversation and activity history. Check Lucy's System tab if Chrome needs you to sign in again.
+- Only the Telegram account under **Call back** is put through, because Muse is signed in as you.
+- When the assistant calls you, macOS reads out the reason first, then Muse joins.
+- Calls with Muse do not create DSH tasks: the to-do list after a call comes from the LiveKit agent.
+
+### Talk to ChatGPT Dot
+
+Choose **Who answers → ChatGPT Dot**, save, and press **Set up Dot**. Sign in to ChatGPT in the window that opens and open your Dot; the window closes by itself. Calls you make from the **Call back** account then go to the Dot, and use its conversation and activity history. Calls the assistant places, and other allowed callers, still use LiveKit.
+
+### Where the web page runs
+
+You do not need to keep Chrome open. The gateway runs its own copy of Chrome in the background, without a window, with a profile of its own (`muse-chrome`, `dot-chrome`) that keeps the sign-in. For each call it presses the page's call button and passes audio both ways between the page and Telegram; hanging up on either side ends the call. A window appears only
+
+- during the setup, and when the sign-in has expired;
+- minimized, if the site does not work in a Chrome without a window.
+
+The assistant page and its System tab show which of these applies. The Mac must be awake and running DSH.
+
+The page cannot be shown inside DSH itself. In a browser, DSH could only use an iframe, and a page cannot press buttons in another site's iframe; most sign-in pages refuse to load in one at all. DSH Desktop has a real web view, but it denies the microphone and forgets sign-ins when the app restarts.
+
+In a terminal the setup is `.venv/bin/python muse_voice.py --setup` or `dot_voice.py --setup`, in `~/.dsh/personal-assistant/worker`.
 
 ## Settings
 
@@ -71,6 +89,7 @@ The bridge opens the Dot's normal call UI and exchanges audio directly with the 
 | `allowedCallers` | `[]` | Telegram user ids allowed to call, and to be called |
 | `callbackUser` | first allowed caller | Who the assistant phones |
 | `assistantName` | `Lucy` | Name the assistant uses |
+| `incomingVoice` | `lucy` | Who answers: `lucy` (LiveKit), `muse` or `dot` |
 | `language` | `zh` | `zh` or `en`: speech recognition, voice, persona |
 | `extraInstructions` | empty | Extra rules appended to the assistant's prompt |
 | `callOn` | `waiting`, `done` | Task events that trigger a call: `waiting`, `done`, `failed` |

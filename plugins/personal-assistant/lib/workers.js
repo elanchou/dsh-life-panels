@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createService, runOnce } from './supervisor.js';
 import { WORKER_DIR, WORKER_SRC, migrateLegacy } from './paths.js';
 
-const WORKER_FILES = ['agent.js', 'package.json', 'telegram_gateway.py', 'requirements.txt', 'dot_voice.py', 'dot_audio.js'];
+const WORKER_FILES = ['agent.js', 'package.json', 'telegram_gateway.py', 'requirements.txt', 'dot_voice.py', 'dot_audio.js', 'muse_voice.py', 'muse_teach.js', 'page_voice.py'];
+/** Voices that are a web page in the gateway's own Chrome: their setup script, and the file it leaves behind. */
+const PAGES = { muse: ['muse_voice.py', 'muse-target.json'], dot: ['dot_voice.py', 'dot-url'] };
 
 /** Workers run from the data directory so installing or upgrading the package never touches their venv, node_modules or login. */
 function syncWorkerFiles() {
@@ -47,6 +49,7 @@ async function findPython(override) {
 const agentSettings = (c) => ({
   ASSISTANT_NAME: c.assistantName,
   ASSISTANT_LANGUAGE: c.language,
+  INCOMING_VOICE: c.incomingVoice,
   EXTRA_INSTRUCTIONS: c.extraInstructions,
   STT_MODEL: c.sttModel,
   LLM_MODEL: c.llmModel,
@@ -55,6 +58,9 @@ const agentSettings = (c) => ({
 });
 
 export function createWorkers(ctx, getConfig) {
+  /** With Muse as the voice there is no LiveKit agent to run and no LiveKit credential to have. */
+  const usesLiveKit = () => getConfig().incomingVoice !== 'muse';
+
   async function resolveEnv(config) {
     const read = async (ref) => (await ctx.credentials.resolve(ref))?.value;
     const values = {
@@ -113,7 +119,8 @@ export function createWorkers(ctx, getConfig) {
       syncWorkerFiles();
       const config = getConfig();
       const { values, missing } = await resolveEnv(config);
-      if (missing.length) return { ok: false, reason: `missing credentials: ${missing.join(', ')}` };
+      const lacking = missing.filter((key) => usesLiveKit() || !key.startsWith('LIVEKIT'));
+      if (lacking.length) return { ok: false, reason: `missing credentials: ${lacking.join(', ')}` };
       const venvPython = join(WORKER_DIR, '.venv', 'bin', 'python');
       const env = baseEnv(values);
       if (!existsSync(venvPython)) {
@@ -127,10 +134,10 @@ export function createWorkers(ctx, getConfig) {
         const pip = await runOnce(venvPython, ['-m', 'pip', 'install', '-q', '-r', 'requirements.txt'], { cwd: WORKER_DIR, env }, log);
         if (pip !== 0) return { ok: false, reason: 'pip install failed; see logs' };
       }
-      if (config.incomingVoice === 'dot' && !await exec(venvPython, ['-c', 'import playwright; print("ready")'])) {
-        status('installing Dot browser dependency');
+      if (config.incomingVoice !== 'lucy' && !await exec(venvPython, ['-c', 'import playwright; print("ready")'])) {
+        status('installing the browser dependency');
         const code = await runOnce(venvPython, ['-m', 'pip', 'install', 'playwright>=1.55,<2'], { cwd: WORKER_DIR, env }, log);
-        if (code !== 0) return { ok: false, reason: 'could not install the Dot browser dependency' };
+        if (code !== 0) return { ok: false, reason: 'could not install the browser dependency' };
       }
       const session = join(WORKER_DIR, `${config.telegramSession}.session`);
       if (!existsSync(session)) {
@@ -143,14 +150,50 @@ export function createWorkers(ctx, getConfig) {
     },
   });
 
+  const setup = { voice: '', running: false, error: '' };
+
+  /** How the gateway currently runs the page: hidden, window, signin or setup. */
+  function pageState(voice) {
+    if (gateway.snapshot().state !== 'running') return '';
+    try {
+      const saved = JSON.parse(readFileSync(join(WORKER_DIR, 'voice-state.json'), 'utf8'));
+      return saved.voice === voice ? String(saved.state) : '';
+    } catch {
+      return '';
+    }
+  }
+
   return {
-    start() { agent.start(); gateway.start(); },
+    /** Open Chrome so the user can sign in to the chosen voice page. Resolves as soon as it is under way. */
+    async setupPage() {
+      const voice = getConfig().incomingVoice;
+      if (!PAGES[voice]) return { ok: false, error: 'this voice needs no setup' };
+      if (setup.running) return { ok: true };
+      const python = join(WORKER_DIR, '.venv', 'bin', 'python');
+      if (!existsSync(python) || !await exec(python, ['-c', 'import playwright; print("ready")'])) {
+        return { ok: false, error: 'the gateway is still installing its dependencies' };
+      }
+      syncWorkerFiles();
+      Object.assign(setup, { voice, running: true, error: '' });
+      let last = '';
+      void runOnce(python, [PAGES[voice][0], '--setup'], { cwd: WORKER_DIR, env: process.env }, (line) => { last = line; })
+        .then((code) => Object.assign(setup, { running: false, error: code === 0 ? '' : last.slice(0, 300) }));
+      return { ok: true };
+    },
+    /** The voice page's setup and state, or nothing when the voice is not a page. */
+    page() {
+      const voice = getConfig().incomingVoice;
+      if (!PAGES[voice]) return undefined;
+      const own = setup.voice === voice;
+      return { voice, ready: existsSync(join(WORKER_DIR, PAGES[voice][1])), running: own && setup.running, error: own ? setup.error : '', state: pageState(voice) };
+    },
+    start() { if (usesLiveKit()) agent.start(); gateway.start(); },
     /** Apply new settings: stop both workers and start them again when autoStart is on. */
     async restart() {
       await Promise.all([agent.stop(), gateway.stop()]);
-      if (getConfig().autoStart) { agent.start(); gateway.start(); }
+      if (getConfig().autoStart) this.start();
     },
     stop: () => Promise.all([agent.stop(), gateway.stop()]),
-    snapshot: () => ({ agent: agent.snapshot(), gateway: gateway.snapshot() }),
+    snapshot: () => ({ agent: agent.snapshot(), gateway: gateway.snapshot(), needed: usesLiveKit() ? ['agent', 'gateway'] : ['gateway'] }),
   };
 }

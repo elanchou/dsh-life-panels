@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { callbackTarget } from './config.js';
 import { createDshControl } from './dsh.js';
-import { createOutbound, buildBriefing } from './outbound.js';
+import { createOutbound, buildBriefing, buildSpeech } from './outbound.js';
 import { createCallMe } from './callme.js';
 import { createTaskBoard } from './tasks.js';
 import { bearerOf, maskPhone, readBody, safeEqual, sendJson } from './util.js';
@@ -129,6 +129,7 @@ export function createBridge(ctx, getConfig, workers, store) {
       bridgeToken: { ref, configured: info.configured },
       autoStart: config.autoStart,
       workers: workers?.snapshot(),
+      page: workers?.page(),
       activeCalls: [...calls.values()].map((call) => ({
         from: call.from, startedAt: call.startedAt, voice: call.voice, hasSession: dsh.sessionOf(call.room) !== undefined,
       })),
@@ -152,7 +153,7 @@ export function createBridge(ctx, getConfig, workers, store) {
       if (!isLocalRequest(req)) return sendJson(res, 403, { error: 'settings are local only' });
       const config = getConfig();
       const refs = [
-        ['LiveKit URL', config.livekitUrlEnv], ['LiveKit API key', config.livekitApiKeyEnv], ['LiveKit API secret', config.livekitApiSecretEnv],
+        ...(config.incomingVoice === 'muse' ? [] : [['LiveKit URL', config.livekitUrlEnv], ['LiveKit API key', config.livekitApiKeyEnv], ['LiveKit API secret', config.livekitApiSecretEnv]]),
         ['Bridge token', config.bridgeTokenEnv], ['Telegram api_id', config.telegramApiIdEnv], ['Telegram api_hash', config.telegramApiHashEnv],
       ];
       const credentials = [];
@@ -174,6 +175,11 @@ export function createBridge(ctx, getConfig, workers, store) {
       } catch (error) {
         return sendJson(res, 500, { error: `could not save settings: ${error?.message ?? error}` });
       }
+    }
+    if (route === 'page/setup' && req.method === 'POST') {
+      if (!isLocalRequest(req) || !isSameOriginPage(req)) return sendJson(res, 403, { error: 'forbidden' });
+      const result = await workers.setupPage();
+      return sendJson(res, result.ok ? 200 : 409, result);
     }
     if (route === 'tasks/dismiss' && req.method === 'POST') {
       if (!isLocalRequest(req) || !isSameOriginPage(req)) {
@@ -222,8 +228,13 @@ export function createBridge(ctx, getConfig, workers, store) {
       const known = { from };
       const outboundId = String(body.outboundId ?? '');
       const config = getConfig();
-      const voice = !outboundId && config.incomingVoice === 'dot' && callbackTarget(config) === String(body.userId)
-        ? 'dot' : 'lucy';
+      const own = callbackTarget(config) === String(body.userId);
+      if (config.incomingVoice === 'muse' && !own) {
+        // Muse is signed in as the user, so nobody else is put through to it, and there is no other voice to fall back to.
+        log('rejected', `caller ${from} is not the account Muse answers`);
+        return sendJson(res, 200, { allowed: false });
+      }
+      const voice = config.incomingVoice === 'muse' ? 'muse' : !outboundId && own && config.incomingVoice === 'dot' ? 'dot' : 'lucy';
       if (outboundId) {
         const plan = outbound.current(outboundId);
         if (!plan) return sendJson(res, 200, { allowed: false });
@@ -231,6 +242,7 @@ export function createBridge(ctx, getConfig, workers, store) {
         known.taskRefs = new Map(tasks.map((task) => [task.n, task.taskId]));
         known.briefing = buildBriefing(getConfig().language, { manual: plan.manual, note: plan.note, tasks });
         known.outgoing = true;
+        if (voice === 'muse') known.speech = buildSpeech(config.language, { note: plan.note, tasks, assistantName: config.assistantName });
       }
       calls.set(room, { room, from, startedAt: Date.now(), outgoing: known.outgoing === true, voice });
       rooms.set(room, known);
@@ -238,7 +250,7 @@ export function createBridge(ctx, getConfig, workers, store) {
         if (value.endedAt !== undefined && Date.now() - value.endedAt > KNOWN_ROOM_TTL_MS) rooms.delete(key);
       }
       log('accepted', `${known.outgoing ? 'outgoing call to' : 'call'} ${from} → ${voice}`);
-      return sendJson(res, 200, { allowed: true, agentName: config.agentName, voice });
+      return sendJson(res, 200, { allowed: true, agentName: config.agentName, voice, ...(known.speech ? { speech: known.speech } : {}) });
     }
 
     if (route === 'call/briefing') {

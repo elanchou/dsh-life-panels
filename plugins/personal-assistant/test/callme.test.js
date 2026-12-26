@@ -13,3 +13,12 @@ test('another plugin can ask for a call only while the phone gateway runs', asyn
   assert.deepEqual(await callMe('BTC'), { ok: true });
   assert.deepEqual(asked, [['BTC', []]]);
 });
+
+test('with Muse as the voice, calls need only the gateway', async () => {
+  const outbound = { requestManual: async () => ({ ok: true }) };
+  let gateway = 'running';
+  const callMe = createCallMe(outbound, { snapshot: () => ({ agent: { state: 'stopped' }, gateway: { state: gateway }, needed: ['gateway'] }) });
+  assert.equal((await callMe('BTC')).ok, true);
+  gateway = 'blocked';
+  assert.equal((await callMe('BTC')).ok, false);
+});

@@ -1,10 +1,14 @@
 (() => {
-  if (window !== window.top || location.origin !== 'https://chatgpt.com') return;
+  // Another page can use this bridge by defining LUCY_SITE around it (muse_voice.py); on its own it serves the Dot page.
+  const site = typeof LUCY_SITE === 'undefined' ? { origin: 'https://chatgpt.com', path: '/dots/' } : LUCY_SITE;
+  if (window !== window.top || location.origin !== site.origin) return;
 
   const rate = 48000;
   const maxQueuedSamples = rate / 5;
   let audio;
   let microphone;
+  let reader;
+  let pageSound;
   let armed = false;
   let microphoneOpened = false;
   let queue = [];
@@ -34,33 +38,32 @@
     const track = event.track;
     if (!armed || track.kind !== 'audio' || remoteTracks.has(track)) return;
     remoteTracks.add(track);
+    pageSound.gain.value = 0;
     const source = audio.createMediaStreamSource(new MediaStream([track]));
-    const reader = audio.createScriptProcessor(1024, 1, 1);
-    reader.onaudioprocess = (frame) => {
-      if (!armed) return;
-      const samples = frame.inputBuffer.getChannelData(0);
-      const bytes = new DataView(new ArrayBuffer(samples.length * 2));
-      for (let i = 0; i < samples.length; i += 1) {
-        bytes.setInt16(i * 2, Math.max(-32768, Math.min(32767, samples[i] * 32768)), true);
-      }
-      const pcm = btoa(String.fromCharCode(...new Uint8Array(bytes.buffer)));
-      void window.lucyDotOutput(pcm).catch(() => {});
-    };
-    // The reader's output is silence. Chrome mutes the dedicated window's ordinary playback.
     source.connect(reader);
-    reader.connect(audio.destination);
     track.addEventListener('ended', () => {
-      remoteTracks.delete(track);
       source.disconnect();
-      reader.disconnect();
+      if (remoteTracks.delete(track) && armed && !remoteTracks.size) pageSound.gain.value = 1;
     }, { once: true });
+  }
+
+  /** Everything the page says goes through one reader, so several tracks are mixed instead of sent one after another. */
+  function sendVoice(frame) {
+    if (!armed) return;
+    const samples = frame.inputBuffer.getChannelData(0);
+    const bytes = new DataView(new ArrayBuffer(samples.length * 2));
+    for (let i = 0; i < samples.length; i += 1) {
+      bytes.setInt16(i * 2, Math.max(-32768, Math.min(32767, samples[i] * 32768)), true);
+    }
+    const pcm = btoa(String.fromCharCode(...new Uint8Array(bytes.buffer)));
+    void window.lucyDotOutput(pcm).catch(() => {});
   }
 
   const devices = navigator.mediaDevices;
   if (!devices || !window.RTCPeerConnection) return;
   const getUserMedia = devices.getUserMedia.bind(devices);
   devices.getUserMedia = (constraints) => {
-    if (!location.pathname.startsWith('/dots/') || !constraints?.audio) return getUserMedia(constraints);
+    if (!location.pathname.startsWith(site.path) || !constraints?.audio) return getUserMedia(constraints);
     if (!armed || constraints.video) {
       return Promise.reject(new DOMException('Lucy has no active Telegram audio source', 'NotAllowedError'));
     }
@@ -76,9 +79,29 @@
     },
   });
 
+  // A page may play the voice through Web Audio instead of a call connection. That sound is muted while there is a
+  // remote track, so a page that does both is not heard twice.
+  if (site.pageSound) {
+    const taps = new WeakMap();
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (target, ...rest) {
+      const result = connect.call(this, target, ...rest);
+      if (armed && target instanceof AudioDestinationNode && this.context instanceof AudioContext && this.context !== audio) {
+        let tap = taps.get(this.context);
+        if (!tap) {
+          tap = this.context.createMediaStreamDestination();
+          taps.set(this.context, tap);
+          audio.createMediaStreamSource(tap.stream).connect(pageSound);
+        }
+        connect.call(this, tap);
+      }
+      return result;
+    };
+  }
+
   window.lucyDotAudio = {
     async arm() {
-      if (armed || !location.pathname.startsWith('/dots/')) return;
+      if (armed || !location.pathname.startsWith(site.path)) return;
       audio = new AudioContext({ sampleRate: rate });
       await audio.resume();
       microphone = audio.createMediaStreamDestination();
@@ -89,6 +112,12 @@
       clock.offset.value = 0;
       clock.connect(writer).connect(microphone);
       clock.start();
+      reader = audio.createScriptProcessor(1024, 1, 1);
+      reader.onaudioprocess = sendVoice;
+      // The reader's output is silence. Chrome mutes the dedicated window's ordinary playback.
+      reader.connect(audio.destination);
+      pageSound = audio.createGain();
+      pageSound.connect(reader);
       armed = true;
     },
     write(base64) {

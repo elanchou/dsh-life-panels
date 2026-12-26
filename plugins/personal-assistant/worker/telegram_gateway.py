@@ -1,9 +1,11 @@
-"""Telegram <-> LiveKit audio gateway for the DSH voice plugin.
+"""Telegram audio gateway for the DSH voice plugin.
 
-A dedicated Telegram user account receives 1:1 calls (py-tgcalls), the caller's audio
-is forwarded into a LiveKit room where the DSH voice agent is dispatched, and the
-agent's speech is played back into the Telegram call.
+A dedicated Telegram user account receives and places 1:1 calls (py-tgcalls). The other end is a voice page in a
+Chrome window on this computer (Muse, or ChatGPT Dot), or a LiveKit room where the DSH voice agent is dispatched.
+With Muse chosen, LiveKit is not used at all.
 """
+from __future__ import annotations
+
 import asyncio
 import datetime
 import logging
@@ -14,7 +16,6 @@ import time
 from pathlib import Path
 
 import aiohttp
-from livekit import api, rtc
 from pyrogram import Client
 from pytgcalls import PyTgCalls, idle
 from pytgcalls import filters as fl
@@ -22,7 +23,9 @@ from pytgcalls.exceptions import CallBusy, CallDeclined, CallDiscarded, TimedOut
 from pytgcalls.types import CallConfig, ChatUpdate, Device, Direction, ExternalMedia
 from pytgcalls.types import MediaStream, RecordStream, StreamFrames
 from pytgcalls.types.raw import AudioParameters
-from dot_voice import DotVoice
+from dot_voice import Dot
+from muse_voice import Muse, speech
+from page_voice import PageVoice, ResidentBrowser
 
 
 def load_env(path: Path) -> None:
@@ -49,12 +52,18 @@ def _need(name: str) -> str:
     return os.environ.get(name, '') if LOGIN_ONLY else os.environ[name]
 
 
-LIVEKIT_URL = _need('LIVEKIT_URL')
-LIVEKIT_API_KEY = _need('LIVEKIT_API_KEY')
-LIVEKIT_API_SECRET = _need('LIVEKIT_API_SECRET')
+PAGE = os.environ.get('INCOMING_VOICE')
+USE_MUSE = PAGE == 'muse'
+if not USE_MUSE:
+    from livekit import api, rtc
+
+    LIVEKIT_URL = _need('LIVEKIT_URL')
+    LIVEKIT_API_KEY = _need('LIVEKIT_API_KEY')
+    LIVEKIT_API_SECRET = _need('LIVEKIT_API_SECRET')
 DSH_BASE_URL = os.environ.get('DSH_BASE_URL', 'http://127.0.0.1:3080').rstrip('/')
 BRIDGE_TOKEN = _need('DSH_VOICE_BRIDGE_TOKEN')
 AGENT_NAME = os.environ.get('AGENT_NAME', 'dsh-voice')
+LANGUAGE = os.environ.get('ASSISTANT_LANGUAGE', 'zh')
 TG_API_ID = int(os.environ['TG_API_ID'])
 TG_API_HASH = os.environ['TG_API_HASH']
 TG_SESSION = os.environ.get('TG_SESSION', 'dsh-voice')
@@ -77,6 +86,7 @@ app = Client(
 )
 call_py = PyTgCalls(app)
 sessions: dict[int, 'CallSession'] = {}
+page_browser = ResidentBrowser({'muse': Muse, 'dot': Dot}[PAGE]()) if PAGE in ('muse', 'dot') else None
 
 
 async def bridge(path: str, body: dict) -> dict:
@@ -132,9 +142,8 @@ class CallSession:
 
     async def start(self, voice: str) -> None:
         """Get the destination ready before accepting the Telegram call."""
-        if voice == 'dot':
-            self.dot = DotVoice(self._return_dot_audio)
-            await asyncio.wait_for(self.dot.connect(), timeout=30)
+        if voice in ('dot', 'muse'):
+            await self._open_page()
         else:
             await self._join_room()
         # Accept the call with an external (frame-fed) audio source, then record the caller.
@@ -144,16 +153,39 @@ class CallSession:
         if self.dot:
             self.tasks.append(asyncio.create_task(self._run_dot()))
 
-    async def dial(self, ring_timeout: int) -> None:
-        """Outgoing call: ring first and bring the agent in only once the user picks up."""
+    async def _open_page(self) -> None:
+        if page_browser is None:
+            raise RuntimeError('This gateway was started for another voice.')
+        self.dot = PageVoice(page_browser, self._return_dot_audio)
+        await asyncio.wait_for(self.dot.connect(), timeout=30)
+
+    async def _say_then_connect(self, message: bytes) -> None:
+        """Read the message out, then hand the line to Muse."""
+        try:
+            for at in range(0, len(message) - FRAME_BYTES + 1, FRAME_BYTES):
+                await self.outbound.put(message[at:at + FRAME_BYTES])
+            while not self.outbound.empty():
+                await asyncio.sleep(0.05)
+            await self._open_page()
+        except Exception as error:
+            log.warning('Muse did not join the call: %s', error)
+            return await self.close()
+        await self._run_dot()
+
+    async def dial(self, ring_timeout: int, voice: str = 'lucy', text: str = '') -> None:
+        """Outgoing call: ring first and bring the voice in only once the user picks up."""
+        message = await speech(text, LANGUAGE) if voice == 'muse' else b''
         await call_py.play(
             self.chat_id,
             MediaStream(ExternalMedia.AUDIO, AUDIO_PARAMS),
             CallConfig(timeout=ring_timeout),
         )
-        await self._join_room()
+        if voice != 'muse':
+            await self._join_room()
         await call_py.record(self.chat_id, RecordStream(audio=True, audio_parameters=AUDIO_PARAMS))
         self.tasks.append(asyncio.create_task(self._pump_outbound()))
+        if voice == 'muse':
+            self.tasks.append(asyncio.create_task(self._say_then_connect(message)))
 
     def push_caller_audio(self, data: bytes) -> None:
         if self.closed or not data:
@@ -184,7 +216,7 @@ class CallSession:
             for task in done:
                 task.result()
         except Exception as error:
-            log.warning('Dot audio ended: %s', type(error).__name__)
+            log.warning('page audio ended: %s', type(error).__name__)
         finally:
             for task in tasks:
                 task.cancel()
@@ -329,7 +361,7 @@ async def place_call(job: dict) -> None:
             await app.get_users(chat_id)  # makes sure the account knows the peer before dialing
         except Exception as error:
             log.warning('could not resolve %s: %s', chat_id, error)
-        await session.dial(int(job.get('ringTimeoutSeconds') or 45))
+        await session.dial(int(job.get('ringTimeoutSeconds') or 45), verdict.get('voice', 'lucy'), verdict.get('speech', ''))
         log.info('outgoing call %s answered in room %s', chat_id, session.room_name)
     except Exception as error:
         outcome, detail = outcome_of(error), f'{type(error).__name__}: {error}'
@@ -367,11 +399,16 @@ async def on_frames(_: PyTgCalls, update: StreamFrames) -> None:
 
 async def main() -> None:
     await call_py.start()
-    poller = asyncio.create_task(outbound_loop())
+    tasks = [asyncio.create_task(outbound_loop())]
+    if page_browser:
+        tasks.append(asyncio.create_task(page_browser.keep()))
     try:
         await idle()
     finally:
-        poller.cancel()
+        for task in tasks:
+            task.cancel()
+        if page_browser:
+            await page_browser.shutdown()
 
 
 async def login() -> None:
