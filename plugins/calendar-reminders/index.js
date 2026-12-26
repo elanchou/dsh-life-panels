@@ -125,6 +125,18 @@ function validate(input) {
   return { value: out };
 }
 
+export const SNOOZE = ['1h', 'tonight', 'tomorrow'];
+const TONIGHT = '20:00';
+/** Where a reminder goes when it is put off. "tomorrow" keeps its time of day. */
+export function snoozeTo(item, until, now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  const day = (d) => d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  const clock = (d) => p(d.getHours()) + ':' + p(d.getMinutes());
+  if (until === '1h') { const d = new Date(now.getTime() + 3600 * 1000); return { date: day(d), time: clock(d) }; }
+  if (until === 'tonight') return clock(now) < TONIGHT ? { date: day(now), time: TONIGHT } : null;
+  return { date: day(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)), time: item.time || null };
+}
+
 function sortItems(items) {
   return [...items].sort((a, b) => {
     if (a.done !== b.done) return a.done ? 1 : -1;
@@ -199,7 +211,7 @@ export function apply(ctx) {
       return { ok: true, item, ...(warning ? { warning } : {}) };
     }
     const item = items.find((i) => i.id === input.id);
-    if (action === 'delete' || action === 'update' || action === 'complete' || action === 'reopen') {
+    if (action === 'delete' || action === 'update' || action === 'complete' || action === 'reopen' || action === 'snooze') {
       if (!item) return { ok: false, error: 'No item with id ' + String(input.id) };
     }
     if (action === 'delete') {
@@ -215,6 +227,32 @@ export function apply(ctx) {
       Object.assign(item, checked.value, { updatedAt: new Date().toISOString() });
       await store.save();
       return { ok: true, item };
+    }
+    if (action === 'snooze') {
+      if (item.done) return { ok: false, error: 'This item is already done' };
+      if (!SNOOZE.includes(input.until)) return { ok: false, error: 'until must be one of ' + SNOOZE.join(', ') };
+      const to = snoozeTo(item, input.until);
+      if (!to) return { ok: false, error: 'It is already past ' + TONIGHT + '; use 1h or tomorrow' };
+      const now = new Date().toISOString();
+      await dropSchedule(item);
+      if (!item.repeat || !item.date) {
+        Object.assign(item, to, { updatedAt: now });
+        await store.save();
+        return { ok: true, item };
+      }
+      // Only this occurrence moves: the series goes on to its next date and a one-off stands in, unless the series is back by then.
+      let next = nextDate(item.date, item.repeat, item.repeatDay);
+      for (let i = 0; next && next <= localToday() && i < 1000; i++) next = nextDate(next, item.repeat, item.repeatDay);
+      if (!item.repeatDay && (item.repeat === 'monthly' || item.repeat === 'yearly')) item.repeatDay = Number(item.date.slice(8, 10));
+      let once = null;
+      if (next > to.date) {
+        once = { ...item, ...to, id: randomUUID(), createdAt: now, updatedAt: now };
+        delete once.repeat; delete once.repeatDay;
+        items.push(once);
+      }
+      Object.assign(item, { date: next, updatedAt: now });
+      await store.save();
+      return { ok: true, item: once || item, next };
     }
     if (action === 'complete' && item.repeat && item.date && !item.done) {
       // A repeating item stays open and moves to its next date; a done copy keeps the history.
@@ -274,12 +312,13 @@ export function apply(ctx) {
   /* ---- Agent tool ---- */
   const toolDefinition = {
     name: 'calendar_reminders',
-    description: 'Manage the user\'s calendar and reminder list shown in the sidebar panel. Actions: list (optional scope: all|open|today|upcoming|overdue|done), add (title, optional date YYYY-MM-DD, time HH:mm, notes, repeat daily|weekdays|weekly|monthly|yearly, notify), update (id plus changed fields), complete, reopen, delete (id). Set notify=true on add to also schedule a chat message at the due time in this session. Dates use the user\'s local time zone.',
+    description: 'Manage the user\'s calendar and reminder list shown in the sidebar panel. Actions: list (optional scope: all|open|today|upcoming|overdue|done), add (title, optional date YYYY-MM-DD, time HH:mm, notes, repeat daily|weekdays|weekly|monthly|yearly, notify), update (id plus changed fields), complete, reopen, snooze (id plus until: 1h, tonight or tomorrow; a repeating item only moves this once), delete (id). Set notify=true on add to also schedule a chat message at the due time in this session. Dates use the user\'s local time zone.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'add', 'update', 'complete', 'reopen', 'delete'], description: 'Operation to perform.' },
-        id: { type: 'string', description: 'Item id from a previous list or add result. Required for update, complete, reopen and delete.' },
+        action: { type: 'string', enum: ['list', 'add', 'update', 'complete', 'reopen', 'snooze', 'delete'], description: 'Operation to perform.' },
+        id: { type: 'string', description: 'Item id from a previous list or add result. Required for update, complete, reopen, snooze and delete.' },
+        until: { type: 'string', enum: SNOOZE, description: 'snooze: put it off by an hour, to 20:00 today, or to tomorrow at the same time.' },
         title: { type: 'string', description: 'Item title. Required for add.' },
         date: { type: 'string', description: 'Due date, YYYY-MM-DD. Empty string clears it on update.' },
         time: { type: 'string', description: 'Due time, HH:mm in 24-hour form. Empty string clears it on update.' },

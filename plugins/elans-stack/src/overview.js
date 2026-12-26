@@ -25,8 +25,8 @@
 
     /** One block of the page: a heading that opens the panel behind it, and the content. */
     function OvCard(props) {
-      const { title, onOpen, openLabel, children, note } = props;
-      return h('section', { className: 'ov-s' },
+      const { title, onOpen, openLabel, children, note, cls } = props;
+      return h('section', { className: 'ov-s' + (cls ? ' ' + cls : '') },
         h('h2', { className: 'lp-h2' }, h('span', null, title, note ? h('span', { className: 'ov-note' }, note) : null),
           onOpen ? h('button', { type: 'button', className: 'lp-more', onClick: onOpen, 'aria-label': openLabel + ' ' + title }, openLabel, h(Icon, { name: 'right', size: 13 })) : null),
         children);
@@ -77,18 +77,33 @@
       const loose = items.filter((i) => !i.date).slice(0, Math.max(3, 6 - due.length));
       const looseTotal = items.filter((i) => !i.date).length;
       const next = items.filter((i) => i.date && i.date > today).sort((a, b) => a.date.localeCompare(b.date))[0];
-      const complete = async (id) => { setBusyId(id); try { await ovCal({ action: 'complete', id }); await reload(); } catch { /* the next refresh shows the truth */ } finally { setBusyId(null); } };
+      const [putOff, setPutOff] = useState(null);
+      const [err, setErr] = useState(null);
+      const act = async (key, ids, input) => {
+        setBusyId(key); setErr(null);
+        try { for (const id of ids) await ovCal({ ...input, id }); setPutOff(null); } catch (e) { setErr(t('ovSnoozeFail', { error: e.message })); }
+        try { await reload(); } finally { setBusyId(null); }
+      };
+      const complete = (id) => act(id, [id], { action: 'complete' });
+      const snooze = (id, until) => act(id, [id], { action: 'snooze', until });
+      const clock = (() => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })();
+      // In the evening, what was not done can go to tomorrow in one go; something planned for later tonight stays.
+      const undone = clock >= '18:00' ? due.filter((i) => i.date < today || !i.time || i.time <= clock) : [];
       const f = focus && focus.ok ? focus.data : null;
       const v = vocab && vocab.ok ? vocab.data : null;
       if (cal && !cal.ok && cal.missing) return null;
-      return h(OvCard, { title: t('ovTodo'), onOpen: () => go('calendar-reminders'), openLabel: t('ovOpen') },
+      return h(OvCard, { title: t('ovTodo'), onOpen: () => go('calendar-reminders'), openLabel: t('ovOpen'), cls: 'ov-first' },
         !cal ? h(Lines, { n: 2 })
           : !cal.ok ? h('p', { className: 'lp-muted ov-p' }, cal.error)
-            : due.length || loose.length ? h('ul', { className: 'ov-list' }, [...due.slice(0, 6), ...loose].map((i) => h('li', { key: i.id, className: 'ov-todo' + (i.date && i.date < today ? ' is-late' : '') },
+            : due.length || loose.length ? h('ul', { className: 'ov-list' }, [...due.slice(0, 6), ...loose].map((i) => h('li', { key: i.id, className: 'ov-todo' + (i.date && i.date < today ? ' is-late' : '') + (putOff === i.id ? ' is-open' : '') },
               h('button', { type: 'button', className: 'ov-check', disabled: busyId === i.id, onClick: () => complete(i.id), 'aria-label': t('ovDone') + ' ' + i.title, title: t('ovDone') }),
               h('span', { className: 'ov-todo-t' }, i.title),
-              h('span', { className: 'lp-muted ov-todo-d' }, !i.date ? '' : i.date < today ? t('ovOverdue') : i.time || ''))))
+              h('span', { className: 'lp-muted ov-todo-d' }, !i.date ? '' : i.date < today ? t('ovOverdue') : i.time || ''),
+              i.date ? h('button', { type: 'button', className: 'lp-round lp-round-sm' + (putOff === i.id ? ' is-on' : ''), 'aria-expanded': putOff === i.id, 'aria-label': t('ovSnooze') + ' ' + i.title, title: t('ovSnooze'), onClick: () => setPutOff(putOff === i.id ? null : i.id) }, h(Icon, { name: 'clock', size: 14 })) : null,
+              putOff === i.id ? h('div', { className: 'ov-snz' }, ['1h', ...(clock < '20:00' ? ['tonight'] : []), 'tomorrow'].map((u) => h('button', { key: u, type: 'button', className: 'lp-ghost', disabled: busyId === i.id, onClick: () => snooze(i.id, u) }, t('ovSnz_' + u)))) : null)))
               : h('p', { className: 'lp-muted ov-p' }, next ? t('ovNext', { d: fmtDate(next.date, t('dateLocale')), title: next.title }) : t('ovNothingDue')),
+        err ? h('p', { className: 'ov-err ov-p' }, err) : null,
+        undone.length > 1 ? h('button', { type: 'button', className: 'ov-line', disabled: busyId === 'all', onClick: () => act('all', undone.map((i) => i.id), { action: 'snooze', until: 'tomorrow' }) }, t('ovAllTomorrow', { n: undone.length })) : null,
         due.length > 6 || looseTotal > loose.length ? h('p', { className: 'lp-muted ov-p' }, t('ovMoreN', { n: Math.max(0, due.length - 6) + looseTotal - loose.length })) : null,
         f && f.timer ? h('button', { type: 'button', className: 'ov-line', onClick: () => go('focus') }, t('ovFocusToday', { n: f.stats.today.count, goal: f.stats.today.goal, m: f.stats.today.minutes })) : null,
         v && v.due ? h('button', { type: 'button', className: 'ov-line', onClick: () => go('vocabulary') }, t('ovWords', { due: v.due, fresh: v.newRemaining })) : null);
@@ -253,7 +268,7 @@
       if (sy && sy.connected && sy.lastError) bad.push(['cloud-sync', t('ovSync'), sy.lastError.slice(0, 120)]);
       if (ag && ag.enabled && (!ag.running || ag.error)) bad.push(['agent-api', t('ovApi'), ag.error || t('ovApiDown')]);
       if (!bad.length) return null;
-      return h(OvCard, { title: t('ovReach') }, h('ul', { className: 'ov-list' }, bad.map(([id, label, why]) => h('li', { key: id, className: 'ov-reach' },
+      return h(OvCard, { title: t('ovReach'), cls: 'ov-first' }, h('ul', { className: 'ov-list' }, bad.map(([id, label, why]) => h('li', { key: id, className: 'ov-reach' },
         h(Icon, { name: 'alert', size: 14 }), h('button', { type: 'button', className: 'lp-link', onClick: () => go(id) }, label), h('span', { className: 'lp-muted' }, why)))));
     }
 
@@ -417,7 +432,9 @@
       '.ov-err{flex-basis:100%;color:var(' + ERR + ');font-size:12px}',
       '.ov-grid{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:30px 48px;align-items:start}',
       '.ov-main,.ov-side{display:flex;flex-direction:column;gap:32px;min-width:0}',
-      '@media (max-width:980px){.ov-grid{grid-template-columns:minmax(0,1fr)}}',
+      // One column (phone, upright iPad): what needs doing comes before what there is to read.
+      '@media (max-width:980px){.ov-grid{grid-template-columns:minmax(0,1fr)}.ov-main,.ov-side{display:contents}.ov-first{order:-1}}',
+      '.ov-snz{flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding:0 0 8px 28px}', '.ov-snz .lp-ghost{height:30px}',
       '.ov-s{min-width:0}', '.ov-note{margin-left:8px;font-size:12.5px;font-weight:400;color:' + FG2 + '}',
       '.ov-p{margin:4px 0 0;font-size:13px;line-height:20px}',
       '.ov-line{display:block;margin-top:8px;padding:0;border:0;background:transparent;color:' + FG2 + ';font-size:13px;line-height:20px;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--lp-glass-edge);text-underline-offset:3px}', '.ov-line:hover{color:' + FG + '}',
@@ -456,7 +473,7 @@
       '.ov-news li{padding:8px 0;border-top:1px solid var(--lp-glass-edge)}', '.ov-news li:first-child{border-top:0;padding-top:0}',
       '.ov-head{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;line-height:21px}',
       '.ov-by{display:flex;gap:10px;font-size:12px;line-height:18px}',
-      '.ov-todo{display:flex;align-items:center;gap:10px;min-height:34px}',
+      '.ov-todo{display:flex;align-items:center;gap:10px;min-height:34px}', '.ov-todo.is-open{flex-wrap:wrap}',
       '.ov-todo-t{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.ov-todo-d{font-size:12.5px;font-variant-numeric:tabular-nums}', '.ov-todo.is-late .ov-todo-d{color:var(' + ERR + ')}',
       '.ov-check{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid ' + FG2 + ';background:transparent;cursor:pointer;padding:0}', '.ov-check:hover{border-color:var(' + OK + ');background:' + tint(OK, 20) + '}', '.ov-check:disabled{opacity:.4}',

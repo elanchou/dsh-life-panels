@@ -51,6 +51,36 @@
       }, h('i'));
     }
 
+    /** When the daily briefing comes. Kept on this computer, because that is where the notification appears. */
+    function BriefingCard(props) {
+      const { t, onError } = props;
+      const [b, setB] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [said, setSaid] = useState(null);
+      useEffect(() => { let on = true; ovSelf({ action: 'watch' }).then((r) => { if (on) setB(r.briefing || null); }).catch(() => {}); return () => { on = false; }; }, []);
+      if (!b) return null;
+      const save = async (change) => {
+        setBusy(true); onError(null);
+        try { setB((await ovSelf({ action: 'set_briefing', ...change })).briefing); } catch (e) { onError(t('ftFailed', { error: e.message })); } finally { setBusy(false); }
+      };
+      const tryIt = async () => {
+        setBusy(true); setSaid(null); onError(null);
+        try {
+          const r = await ovSelf({ action: 'briefing_now', slot: new Date().getHours() < 15 ? 'morning' : 'evening' });
+          setSaid(r.briefing ? t('brSent', { title: r.briefing.title }) + (r.warning ? ' · ' + r.warning : '') : t('brNothing'));
+        } catch (e) { onError(e.message); } finally { setBusy(false); }
+      };
+      const slot = (id, name) => h('li', { key: id, className: 'ft-row' }, h('span', { className: 'ft-name' }, name),
+        h('input', { type: 'time', className: 'lp-input ft-time', value: b[id].time, disabled: !b[id].on, 'aria-label': t('brTime', { slot: name }), onChange: (e) => { const time = e.target.value; if (time) setB((x) => ({ ...x, [id]: { ...x[id], time } })); }, onBlur: () => save({ [id]: { time: b[id].time } }) }),
+        h(FeatureSwitch, { on: b[id].on, label: name, disabled: busy, onChange: (on) => save({ [id]: { on } }) }));
+      return h('section', { className: 'ft-card' },
+        h('div', { className: 'lp-card-head' }, h('h3', { className: 'lp-card-title' }, t('brTitle'))),
+        h('p', { className: 'lp-muted ft-intro ft-brief' }, t('brIntro')),
+        h('ul', { className: 'ft-list' }, slot('morning', t('brMorning')), slot('evening', t('brEvening')),
+          h('li', { className: 'ft-row' }, h('span', { className: 'ft-name' }, t('brCall'), h('span', { className: 'lp-muted ft-sub' }, t('brCallHint'))), h(FeatureSwitch, { on: b.call, label: t('brCall'), disabled: busy, onChange: (on) => save({ call: on }) }))),
+        h('div', { className: 'ft-try' }, h('button', { type: 'button', className: 'lp-ghost', disabled: busy, onClick: tryIt }, t('brTry')), said ? h('span', { className: 'lp-muted', role: 'status' }, said) : null));
+    }
+
     function FeaturesPanel(props) {
       const t = props.t || ((k) => k);
       const [err, setErr] = useState(null);
@@ -66,6 +96,7 @@
           h(Head, { title: t('ftTitle') },
             h('button', { type: 'button', className: 'lp-ghost', disabled: !disabledSet().size, onClick: async () => { setErr(null); const e = await resetFeatures(); if (e) setErr(t('ftFailed', { error: e })); } }, t('ftReset'))),
           h(ErrorBar, { error: err, onClose: () => setErr(null) }),
+          h(BriefingCard, { t, onError: setErr }),
           h('p', { className: 'lp-muted ft-intro' }, t('ftIntro')),
           groups.map(([g, list]) => h('section', { key: g, className: 'ft-card' },
             h('div', { className: 'lp-card-head' }, h('h3', { className: 'lp-card-title' }, t(g))),
@@ -94,6 +125,7 @@
       '.ft-ico{display:inline-flex;color:' + FG2 + '}',
       '.ft-name{flex:1;min-width:0;font-size:14px}',
       '.ft-sub{margin-left:8px;font-size:11.5px}',
+      '.ft-brief{margin:4px 0 0}', '.ft-time{width:auto;height:32px}', '.ft-try{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12.5px}',
       '.ft-switch{position:relative;flex:none;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:var(' + IDLE + ');cursor:pointer;transition:background .15s}',
       '.ft-switch i{position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}',
       '.ft-switch.is-on{background:var(' + OK + ')}',

@@ -18,8 +18,10 @@ function banner(title, body) {
   });
 }
 
-export async function announce({ kind, title, body, call }, { show = banner } = {}) {
-  await show((kind === 'alert' ? '📈 ' : '⏰ ') + title, body || ' ');
+const ICON = { alert: '📈 ', reminder: '⏰ ', morning: '☀️ ', evening: '🌙 ' };
+
+export async function announce({ kind, slot, title, body, call }, { show = banner } = {}) {
+  await show((ICON[slot] || ICON[kind] || '') + title, body || ' ');
   if (!call) return {};
   const phone = globalThis[CALL_KEY];
   if (typeof phone !== 'function') return { error: '个人助理没有启用，没有打电话' };

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { checkAlert, describeAlert, fmtNum, HOUR } from './alerts.js';
+import { briefSettings, changeBrief, dueBriefs, dayOf } from './briefing.js';
 
 /**
- * The part of ElansStack that watches while nobody looks: price alerts and due reminders.
+ * The part of ElansStack that watches while nobody looks: price alerts, due reminders and the daily briefing.
  * All I/O comes in as functions, so the rules can be tested without a network or a clock.
  *   prices(keys)  -> { key: { price, price1h? } }   keys are market keys: c:BTC, usAAPL, hk00700
  *   notify({ kind, title, body, call }) -> { called?, error? }
@@ -28,7 +29,7 @@ export function dueReminders(items, seen, now) {
   return out;
 }
 
-export function createWatcher({ store, prices, watchKeys, reminders, notify, now = Date.now }) {
+export function createWatcher({ store, prices, watchKeys, reminders, notify, brief = async () => null, now = Date.now }) {
   const samples = new Map(); // key -> [{ t, p }] of the last hour
   let running = null;
 
@@ -37,6 +38,7 @@ export function createWatcher({ store, prices, watchKeys, reminders, notify, now
     if (!Array.isArray(d.alerts)) d.alerts = [];
     if (!Array.isArray(d.feed)) d.feed = [];
     if (!d.seen || typeof d.seen !== 'object') d.seen = {};
+    if (!d.briefed || typeof d.briefed !== 'object') d.briefed = {};
     return d;
   }
   const push = (d, entry) => { d.feed.unshift({ id: randomUUID(), at: now(), ...entry }); d.feed.length = Math.min(d.feed.length, MAX_FEED); };
@@ -88,7 +90,7 @@ export function createWatcher({ store, prices, watchKeys, reminders, notify, now
 
   async function view() {
     const d = await open();
-    return { alerts: d.alerts.map((a) => ({ ...a, text: describeAlert(a) })), feed: d.feed };
+    return { alerts: d.alerts.map((a) => ({ ...a, text: describeAlert(a) })), feed: d.feed, briefing: briefSettings(d.briefing) };
   }
 
   async function checkPrices(d) {
@@ -122,10 +124,34 @@ export function createWatcher({ store, prices, watchKeys, reminders, notify, now
     return due.map(({ item }) => ({ kind: 'reminder', title: item.title, body: item.time ? item.time + ' 到点了' : '今天', call: !!item.call }));
   }
 
+  async function setBriefing(input) {
+    const d = await open();
+    try { d.briefing = changeBrief(d.briefing, input); } catch (e) { return { ok: false, error: e.message }; }
+    await store.save();
+    return { ok: true, briefing: d.briefing };
+  }
+  /** Give a briefing right away, to hear what it is like; the scheduled one still comes. */
+  async function briefNow(slot) {
+    const d = await open();
+    const b = await brief(slot, now());
+    if (!b) return { ok: true, briefing: null };
+    const r = await notify({ kind: 'brief', slot, ...b, call: briefSettings(d.briefing).call });
+    return { ok: true, briefing: b, ...(r && r.error ? { warning: r.error } : {}) };
+  }
+  async function checkBriefing(d) {
+    const s = briefSettings(d.briefing); const out = [];
+    for (const slot of dueBriefs(s, d.briefed, now())) {
+      const b = await brief(slot, now());
+      d.briefed[slot] = dayOf(now());
+      if (b) out.push({ kind: 'brief', slot, ...b, call: s.call });
+    }
+    return out;
+  }
+
   async function run() {
     const d = await open();
     const events = [];
-    for (const step of [checkPrices, checkReminders]) {
+    for (const step of [checkPrices, checkReminders, checkBriefing]) {
       try { events.push(...await step(d)); } catch (e) { console.warn('elans-stack watch:', e && e.message ? e.message : e); }
     }
     if (!events.length) return;
@@ -144,5 +170,5 @@ export function createWatcher({ store, prices, watchKeys, reminders, notify, now
     if (!running) running = run().finally(() => { running = null; });
     return running;
   }
-  return { add, remove, view, tick };
+  return { add, remove, view, tick, setBriefing, briefNow };
 }
