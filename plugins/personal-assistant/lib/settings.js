@@ -1,13 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { DEFAULTS, normalizeConfig } from './config.js';
+import { DEFAULTS, migrate, normalizeConfig } from './config.js';
 import { SETTINGS_FILE } from './paths.js';
 
-/** Keys whose change needs the voice agent / gateway to restart because they reach the workers as environment. */
+/** Keys whose change needs the gateway to restart because they reach it as environment. */
 const WORKER_KEYS = new Set([
-  'assistantName', 'language', 'extraInstructions', 'sttModel', 'llmModel', 'ttsModel', 'ttsVoice', 'agentName', 'incomingVoice',
-  'telegramSession', 'nodePath', 'npmPath', 'pythonPath', 'autoStart',
-  'livekitUrlEnv', 'livekitApiKeyEnv', 'livekitApiSecretEnv', 'bridgeTokenEnv', 'telegramApiIdEnv', 'telegramApiHashEnv',
+  'incomingVoice', 'telegramSession', 'pythonPath', 'autoStart', 'bridgeTokenEnv', 'telegramApiIdEnv', 'telegramApiHashEnv',
 ]);
 
 /**
@@ -24,7 +22,7 @@ export function createSettingsStore(getBase, file = SETTINGS_FILE) {
     loaded = true;
     try {
       const data = JSON.parse(await readFile(file, 'utf8'));
-      if (data && typeof data === 'object' && !Array.isArray(data)) saved = pick(data);
+      if (data && typeof data === 'object' && !Array.isArray(data)) saved = pick(migrate(data));
     } catch { /* no file yet */ }
   }
 

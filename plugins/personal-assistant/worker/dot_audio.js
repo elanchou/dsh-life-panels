@@ -65,7 +65,7 @@
   devices.getUserMedia = (constraints) => {
     if (!location.pathname.startsWith(site.path) || !constraints?.audio) return getUserMedia(constraints);
     if (!armed || constraints.video) {
-      return Promise.reject(new DOMException('Lucy has no active Telegram audio source', 'NotAllowedError'));
+      return Promise.reject(new DOMException('There is no Telegram call to take sound from', 'NotAllowedError'));
     }
     microphoneOpened = true;
     return Promise.resolve(microphone.stream.clone());

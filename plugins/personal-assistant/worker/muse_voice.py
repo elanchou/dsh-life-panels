@@ -89,7 +89,7 @@ class Muse:
         return await visible(page, self.taught['end'])
 
 
-# ---- Reading a message out before Muse joins: macOS speech, so no cloud voice is needed ----
+# ---- Reading a message out before the page joins: macOS speech, so no cloud voice is needed ----
 
 SAY = '/usr/bin/say'
 SAY_VOICES = {'zh': ['Tingting', 'Ting-Ting'], 'en': ['Samantha']}
@@ -102,13 +102,14 @@ def read_pcm(path, rate=48000):
         return clip.readframes(clip.getnframes())
 
 
-async def speech(text, language):
+async def speech(text):
     """The text as 48 kHz mono PCM, or nothing when this computer cannot speak it."""
     if not text or not os.path.exists(SAY):
         return b''
+    voices = SAY_VOICES['zh' if re.search('[\u4e00-\u9fff]', text) else 'en']
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / 'say.wav'
-        for voice in [*(['-v', name] for name in SAY_VOICES.get(language, [])), []]:
+        for voice in [*(['-v', name] for name in voices), []]:
             process = await asyncio.create_subprocess_exec(
                 SAY, *voice, '--file-format=WAVE', '--data-format=LEI16@48000', '-o', str(out), '-f', '-',
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,

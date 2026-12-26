@@ -68,7 +68,7 @@ async def setup():
                 page = context.pages[0] if context.pages else await context.new_page()
                 await page.bring_to_front()
                 await page.goto(DOT_HOME, wait_until='domcontentloaded')
-                print('Sign in in Chrome and open the Dot you want Lucy to call.', flush=True)
+                print('Sign in in Chrome and open the Dot you want to talk to.', flush=True)
                 while True:
                     for tab in context.pages:
                         if tab.is_closed():

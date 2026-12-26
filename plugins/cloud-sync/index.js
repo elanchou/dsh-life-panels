@@ -123,7 +123,7 @@ export function apply(ctx) {
     return { files: listed, results: s.inboxPending, outbox };
   }
 
-  /* ---- personal-assistant: settings, tasks, credentials and the Telegram session live elsewhere; sync them as one document ---- */
+  /* ---- personal-assistant: settings, credentials and the Telegram session live elsewhere; sync them as one document ---- */
   const stagedFile = () => dataFile(ASSISTANT);
   async function stageAssistant() {
     let prev;

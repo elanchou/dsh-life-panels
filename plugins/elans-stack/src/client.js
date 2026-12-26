@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
       ovNothingDue: '没有待办', ovNext: '今天没有安排。下一件：{d} {title}', ovOverdue: '已过期', ovMoreN: '还有 {n} 项',
       ovFocusToday: '专注 {n}/{goal} 个番茄 · {m} 分钟', ovWords: '待复习 {due} · 新词 {fresh}',
       ovSnooze: '推迟', ovSnz_1h: '1 小时后', ovSnz_tonight: '今晚 8 点', ovSnz_tomorrow: '明天', ovSnoozeFail: '没有保存：{error}', ovAllTomorrow: '没做完的 {n} 件都挪到明天',
-      brTitle: '每日简报', brIntro: '到点在这台电脑上弹一条通知：早上说今天的安排、过期的事、行程和天气，晚上说还没做完的和明天的。没什么可说时不打扰。', brMorning: '早上', brEvening: '晚上', brTime: '{slot}的时间', brCall: '同时打电话念给我听', brCallHint: '需要语音助手在运行', brTry: '现在发一条试试', brSent: '已发到这台电脑：{title}', brNothing: '现在没什么可说的，所以没有发。',
+      brTitle: '每日简报', brIntro: '到点在这台电脑上弹一条通知：早上说今天的安排、过期的事、行程和天气，晚上说还没做完的和明天的。没什么可说时不打扰。', brMorning: '早上', brEvening: '晚上', brTime: '{slot}的时间', brCall: '同时打电话念给我听', brCallHint: '需要语音通话插件在运行', brTry: '现在发一条试试', brSent: '已发到这台电脑：{title}', brNothing: '现在没什么可说的，所以没有发。',
       ovTripOn: '旅行第 {n} 天', ovDays: '天后出发',
       capPh: '记一条：想法、“明天下午3点 看牙”，或者贴个链接', capSwitch: '点一下或按 Tab 换个地方存', cap_note: '存为笔记', cap_reminder: '存为提醒', cap_reading: '存到稍后读', capDone_alert: '开始盯：{title}', capDone_note: '已存为笔记', capDone_reminder: '已加提醒：{title} {when}', capDone_reading: '已加到稍后读', capDup: '（之前就存过）',
       ovSessions: 'DSH 会话', ovSesNeed: '{n} 个等你回复', ovSesWait: '等你回复', ovSesRun: '运行中', ovSesDone: '已完成', ovSesIdle: '没有运行中或等你回复的会话', ovUntitled: '未命名会话',

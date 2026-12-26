@@ -36,9 +36,6 @@ test('the setup button reports a missing environment, a failure and success', as
   assert.deepEqual(workers.page(), { voice: 'muse', ready: true, running: false, error: '', state: '' });
   incomingVoice = 'dot';
   assert.equal(workers.page().ready, false, 'each page has its own sign-in');
-  incomingVoice = 'lucy';
-  assert.equal(workers.page(), undefined);
-  assert.equal((await workers.setupPage()).ok, false);
   incomingVoice = 'muse';
 });
 
@@ -62,18 +59,15 @@ test('the page state comes from the running gateway only', async () => {
   assert.equal(workers.page().state, '', 'nor does what a stopped gateway left behind');
 });
 
-test('with Muse no LiveKit credential is asked for and no agent runs', async () => {
+test('the gateway says what it is waiting for', async () => {
   try {
     workers.start();
-    await until(() => workers.snapshot().gateway.reason);
-    assert.match(workers.snapshot().gateway.reason, /Telegram login required/);
-    assert.equal(workers.snapshot().agent.state, 'stopped');
-    assert.deepEqual(workers.snapshot().needed, ['gateway']);
-    incomingVoice = 'lucy';
+    await until(() => workers.snapshot().reason);
+    assert.match(workers.snapshot().reason, /Telegram login required/);
+    delete known.TG_API_ID;
     await workers.restart();
-    await until(() => workers.snapshot().gateway.reason && workers.snapshot().agent.reason);
-    assert.match(workers.snapshot().gateway.reason, /LIVEKIT_URL/);
-    assert.deepEqual(workers.snapshot().needed, ['agent', 'gateway']);
+    await until(() => workers.snapshot().reason);
+    assert.equal(workers.snapshot().reason, 'missing credentials: TG_API_ID');
   } finally {
     await workers.stop();
   }

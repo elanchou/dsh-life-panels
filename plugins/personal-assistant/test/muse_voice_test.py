@@ -315,7 +315,7 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'https'):
             mv.make_target('http://x.test/', {'label': 'a'}, {'label': 'b'})
 
-    async def test_an_outgoing_call_reads_the_message_then_connects_without_livekit(self):
+    async def test_an_outgoing_call_reads_the_message_then_connects(self):
         self.save()
         sent, calls, told = [], [], []
 
@@ -339,19 +339,17 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         any_ = lambda *_, **__: mock.MagicMock()
         errors = {n: type(n, (Exception,), {}) for n in ('CallBusy', 'CallDeclined', 'CallDiscarded', 'TimedOutAnswer')}
         user = types.SimpleNamespace(get_users=mock.AsyncMock())
-        env = {'INCOMING_VOICE': 'muse', 'DSH_VOICE_BRIDGE_TOKEN': 't', 'TG_API_ID': '1', 'TG_API_HASH': 'h', 'ASSISTANT_LANGUAGE': 'zh'}
+        env = {'INCOMING_VOICE': 'muse', 'DSH_VOICE_BRIDGE_TOKEN': 't', 'TG_API_ID': '1', 'TG_API_HASH': 'h'}
         types_ = {n: mock.MagicMock() for n in ('CallConfig', 'ChatUpdate', 'Device', 'Direction', 'ExternalMedia', 'MediaStream', 'RecordStream', 'StreamFrames')}
         with mock.patch.dict(os.environ, env), fake('aiohttp', ClientSession=any_, ClientTimeout=any_), fake('pyrogram', Client=lambda *_, **__: user), \
                 fake('pytgcalls', PyTgCalls=Phone, idle=any_, filters=mock.MagicMock()), fake('pytgcalls.filters'), fake('pytgcalls.exceptions', **errors), \
-                fake('pytgcalls.types', **types_), fake('pytgcalls.types.raw', AudioParameters=any_), mock.patch.dict(sys.modules, {'livekit': None}):
-            for name in ('LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'):
-                os.environ.pop(name, None)
+                fake('pytgcalls.types', **types_), fake('pytgcalls.types.raw', AudioParameters=any_):
             sys.modules.pop('telegram_gateway', None)
             import telegram_gateway as gateway
 
         async def bridge(path, body):
             told.append((path, body.get('outcome')))
-            return {'allowed': True, 'voice': 'muse', 'speech': '你好。'} if path == 'call/start' else {}
+            return {'allowed': True, 'speech': '你好。'} if path == 'call/start' else {}
 
         gateway.page_browser = pv.ResidentBrowser(mv.Muse(), launch)
         message = b''.join(tone(i, 1000) for i in range(80))
@@ -359,17 +357,17 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             try:
                 await gateway.place_call({'id': 'j', 'userId': '42'})
                 session = gateway.sessions[42]
-                spoken.assert_awaited_once_with('你好。', 'zh')
+                spoken.assert_awaited_once_with('你好。')
                 self.assertEqual(calls, ['ring', 'record'])
                 self.assertIn(('outbound/report', 'answered'), told)
-                await until(lambda: session.dot and session.dot.ready)
+                await until(lambda: session.page and session.page.ready)
                 self.assertGreater(strength(b''.join(f for f in sent if any(f))[:RATE], 1000), 0.8, 'the message comes first, complete')
                 self.assertGreaterEqual(sum(1 for f in sent if any(f)), 79)
                 sent.clear()
                 await self.speak(session.push_caller_audio)
                 self.assertGreater(strength(b''.join(sent)[-RATE:], 440), 0.8, 'then Muse is on the line')
                 await session.close()
-                await session.dot.releasing
+                await session.page.releasing
                 self.assertIn('leave', calls)
                 self.assertEqual(gateway.sessions, {})
             finally:
@@ -381,10 +379,10 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         script.write_text(f'#!{sys.executable}\nimport sys, wave\na = sys.argv\nopen({str(folder / "log")!r}, "a").write(" ".join(a[1:3]) + "|" + sys.stdin.read() + "\\n")\nif "-v" in a: sys.exit(1)\nw = wave.open(a[a.index("-o") + 1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b"\\1\\0" * 480); w.close()\n')
         script.chmod(0o755)
         with mock.patch.object(mv, 'SAY', str(script)):
-            self.assertEqual(len(await mv.speech('-v 你好', 'zh')), 960)
+            self.assertEqual(len(await mv.speech('-v 你好')), 960)
         self.assertEqual([line.split('|')[1] for line in (folder / 'log').read_text().splitlines()], ['-v 你好'] * 3)
         with mock.patch.object(mv, 'SAY', '/nowhere/say'):
-            self.assertEqual(await mv.speech('hi', 'en'), b'')
+            self.assertEqual(await mv.speech('hi'), b'')
 
 
 if __name__ == '__main__':

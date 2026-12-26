@@ -24,7 +24,7 @@ export async function announce({ kind, slot, title, body, call }, { show = banne
   await show((ICON[slot] || ICON[kind] || '') + title, body || ' ');
   if (!call) return {};
   const phone = globalThis[CALL_KEY];
-  if (typeof phone !== 'function') return { error: '个人助理没有启用，没有打电话' };
+  if (typeof phone !== 'function') return { error: '语音通话插件没有启用，没有打电话' };
   const r = await phone(title + (body ? '。' + body : ''));
   return r && r.ok ? { called: true } : { error: '电话没有打出去：' + ((r && r.error) || '未知原因') };
 }

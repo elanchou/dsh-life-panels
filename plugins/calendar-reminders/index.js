@@ -324,7 +324,7 @@ export function apply(ctx) {
         time: { type: 'string', description: 'Due time, HH:mm in 24-hour form. Empty string clears it on update.' },
         notes: { type: 'string', description: 'Free-form notes.' },
         repeat: { type: 'string', enum: ['none', ...REPEATS], description: 'add/update: repeat rule. Completing a repeating item records a done copy and moves the item to its next date.' },
-        call: { type: 'boolean', description: 'add/update: when it is due, also phone the user through the personal assistant. Only when the user asked to be called.' },
+        call: { type: 'boolean', description: 'add/update: when it is due, also phone the user through the voice call plugin. Only when the user asked to be called.' },
         notify: { type: 'boolean', description: 'On add: also create a chat notification in this session at date/time (09:00 when time is omitted).' },
         scope: { type: 'string', enum: ['all', 'open', 'today', 'upcoming', 'overdue', 'done'], description: 'On list: which items to return. Defaults to all.' },
       },

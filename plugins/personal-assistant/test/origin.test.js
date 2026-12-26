@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { controlAuth, createBridge, isSameOriginPage } from '../lib/bridge.js';
+
+process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'pa-origin-'));
+const { normalizeConfig } = await import('../lib/config.js');
+const { controlAuth, createBridge, isSameOriginPage } = await import('../lib/bridge.js');
 
 const req = (headers) => ({ headers });
 
@@ -30,54 +36,35 @@ test('loopback worker calls reach the bearer check while desktop routes require 
   assert.equal(controlAuth({ ...request, url: new URL('http://127.0.0.1/livekit-telegram/api/settings') }), 'required');
 });
 
-test('only the callback user with valid worker credentials is routed to Dot', async () => {
-  const config = { allowedCallers: ['100', '200'], callbackUser: '200', incomingVoice: 'dot' };
-  const ctx = { credentials: { resolve: async () => ({ value: 'test-secret' }) } };
-  const bridge = createBridge(ctx, () => config);
+test('only the user is put through, and only with the gateway token', async () => {
+  const config = { ...normalizeConfig({ myTelegramId: '200' }) };
+  const ctx = { credentials: { resolve: async () => ({ value: 'test-secret' }), describe: async () => ({ configured: true }) } };
+  const workers = { snapshot: () => ({ state: 'running' }), page: () => ({ voice: config.incomingVoice }) };
+  const bridge = createBridge(ctx, () => config, workers);
 
-  async function call(userId, token = 'test-secret') {
-    const req = Readable.from([Buffer.from(JSON.stringify({ room: 'test-room-' + userId, userId }))]);
-    req.method = 'POST';
-    req.url = '/livekit-telegram/api/call/start';
-    req.socket = { remoteAddress: '127.0.0.1' };
-    req.headers = { authorization: 'Bearer ' + token };
+  async function post(route, body, headers = { authorization: 'Bearer test-secret' }, method = 'POST') {
+    const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+    Object.assign(req, { method, url: '/livekit-telegram/api/' + route, socket: { remoteAddress: '127.0.0.1' }, headers });
     const response = {};
-    await bridge.handleApi(req, {
-      writeHead(status) { response.status = status; },
-      end(data) { response.body = JSON.parse(data); },
-    });
+    await bridge.handleApi(req, { writeHead(status) { response.status = status; }, end(data) { response.body = JSON.parse(data); } });
     return response;
   }
+  const start = (userId, more = {}, headers) => post('call/start', { room: 'r' + userId, userId, ...more }, headers);
 
-  assert.equal((await call(200, 'wrong')).status, 401);
-  assert.equal((await call(300)).body.allowed, false);
-  assert.equal((await call(100)).body.voice, 'lucy');
-  assert.equal((await call(200)).body.voice, 'dot');
-});
+  assert.equal((await start(200, {}, { authorization: 'Bearer wrong' })).status, 401);
+  assert.deepEqual((await start(100)).body, { allowed: false }, 'a stranger must not reach a page signed in as the user');
+  assert.deepEqual((await start(200)).body, { allowed: true, speech: '' });
+  assert.deepEqual((await start(200, { outboundId: 'made-up' })).body, { allowed: false });
+  const status = (await post('status', {}, {}, 'GET')).body;
+  assert.deepEqual(status.activeCalls.map((c) => [c.voice, c.outgoing]), [['muse', false]]);
+  await post('call/end', { room: 'r200' });
 
-test('Muse answers the callback user and nobody else', async () => {
-  const config = { allowedCallers: ['100', '200'], callbackUser: '200', incomingVoice: 'muse', language: 'zh', assistantName: 'Lucy' };
-  const ctx = { credentials: { resolve: async () => ({ value: 'test-secret' }) } };
-  const bridge = createBridge(ctx, () => config);
-
-  async function call(userId, token = 'test-secret') {
-    const req = Readable.from([Buffer.from(JSON.stringify({ room: 'test-room-' + userId, userId }))]);
-    req.method = 'POST';
-    req.url = '/livekit-telegram/api/call/start';
-    req.socket = { remoteAddress: '127.0.0.1' };
-    req.headers = { authorization: 'Bearer ' + token };
-    const response = {};
-    await bridge.handleApi(req, {
-      writeHead(status) { response.status = status; },
-      end(data) { response.body = JSON.parse(data); },
-    });
-    return response;
-  }
-
-  assert.equal((await call(200, 'wrong')).status, 401);
-  assert.equal((await call(300)).body.allowed, false);
-  assert.deepEqual((await call(100)).body, { allowed: false }, 'an allowed caller must not reach a Muse signed in as somebody else');
-  assert.equal((await call(200)).body.voice, 'muse');
-  config.incomingVoice = 'lucy';
-  assert.equal((await call(100)).body.voice, 'lucy');
+  const page = { 'x-pa-request': '1', host: '127.0.0.1:1' };
+  assert.equal((await post('call/me', {}, { host: '127.0.0.1:1' })).status, 403);
+  assert.equal((await post('call/me', { note: '看牙' }, page)).status, 200);
+  const { call } = (await post('outbound/claim', {})).body;
+  assert.deepEqual((await start(200, { outboundId: call.id })).body, { allowed: true, speech: '你好，看牙。下面为你接通 Muse。' });
+  assert.equal((await post('tasks/create', { room: 'r200' })).status, 405, 'calls no longer create anything in DSH');
+  config.myTelegramId = '';
+  assert.equal((await start(200)).body.allowed, false);
 });
