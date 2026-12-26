@@ -10,6 +10,7 @@
     const ovNotes = makeCall('/plugin-api/notes');
     const ovPods = makeCall('/plugin-api/podcasts');
     const ovTrips = makeCall('/plugin-api/travel-planner');
+    const ovShop = makeCall('/plugin-api/ecommerce');
     const ovSelf = makeCall('/plugin-api/elans-stack');
     const ovAgent = makeCall('/plugin-api/agent-api');
     const ovSync = makeCall('/plugin-api/cloud-sync');
@@ -92,6 +93,29 @@
         due.length > 6 || looseTotal > loose.length ? h('p', { className: 'lp-muted ov-p' }, t('ovMoreN', { n: Math.max(0, due.length - 6) + looseTotal - loose.length })) : null,
         f && f.timer ? h('button', { type: 'button', className: 'ov-line', onClick: () => go('focus') }, t('ovFocusToday', { n: f.stats.today.count, goal: f.stats.today.goal, m: f.stats.today.minutes })) : null,
         v && v.due ? h('button', { type: 'button', className: 'ov-line', onClick: () => go('vocabulary') }, t('ovWords', { due: v.due, fresh: v.newRemaining })) : null);
+    }
+
+    const shopMoney = (n, currency, loc) => {
+      try { return new Intl.NumberFormat(loc, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', ...(Math.abs(n) >= 100 ? { maximumFractionDigits: 0 } : {}) }).format(n); } catch { return n.toFixed(2) + ' ' + currency; }
+    };
+    /** The shop, only while something needs a decision. What costs money right now comes first; thin margins stay in the panel. */
+    function ShopCard(props) {
+      const { t, res, go } = props;
+      const d = res && res.ok ? res.data : null;
+      if (!d) return null;
+      const loc = t('dateLocale');
+      const stock = (d.restock || []).map((r) => ({ key: 'r:' + r.id, name: r.title || r.sku, bad: r.status === 'out',
+        why: r.status === 'out' ? t('ovShopOut', { n: r.suggestedQty }) : t('ovShopLow', { d: Math.floor(r.daysCover), n: r.suggestedQty }) }));
+      const losing = (d.losingListings || []).map((r) => ({ key: 'l:' + [r.sku, r.platform, r.market].join(':'), name: (r.title || r.sku) + ' ' + r.market, bad: true, why: t('ovShopLoss', { m: shopMoney(-r.profit, r.currency, loc) }) }));
+      const late = (d.lateBatches || []).map((r) => ({ key: 'b:' + r.id, name: r.sku + ' × ' + r.qty, bad: true, why: t('ovShopLate', { n: r.daysLate }) }));
+      const rows = [...stock.filter((r) => r.bad), ...losing, ...late, ...stock.filter((r) => !r.bad)];
+      const owed = d.unpaidSuppliers || [];
+      if (!rows.length && !owed.length) return null;
+      return h(OvCard, { title: t('ovShop'), onOpen: () => go('ecommerce'), openLabel: t('ovOpen') },
+        rows.length ? h('ul', { className: 'ov-list' }, rows.slice(0, 5).map((r) => h('li', { key: r.key, className: 'ov-todo' + (r.bad ? ' is-late' : '') },
+          h('span', { className: 'ov-todo-t', title: r.name }, r.name), h('span', { className: 'lp-muted ov-todo-d' }, r.why)))) : null,
+        rows.length > 5 ? h('p', { className: 'lp-muted ov-p' }, t('ovMoreN', { n: rows.length - 5 })) : null,
+        owed.length ? h('p', { className: 'lp-muted ov-p' }, t('ovShopOwed', { n: owed.length, m: shopMoney(owed.reduce((a, r) => a + r.unpaidCny, 0), 'CNY', loc) })) : null);
     }
 
     function TripCard(props) {
@@ -364,6 +388,7 @@
           ask('cal', cardOn('todo'), () => ovCal({ action: 'list', scope: 'open' })),
           ask('focus', cardOn('todo') && !isOff('focus'), () => ovFocus({ action: 'status' })),
           ask('vocab', cardOn('todo') && !isOff('vocabulary'), () => ovVocab({ action: 'status' })),
+          ask('shop', cardOn('shop'), () => ovShop({ action: 'todo' })),
           ask('trips', cardOn('trip'), () => ovTrips({ action: 'list_trips' })),
           ask('market', cardOn('market'), () => ovMarket({ action: 'quotes' })),
           ask('tv', cardOn('tv'), () => ovTv({ action: 'channels', favorites: true, limit: 9 })),
@@ -397,6 +422,7 @@
             h('aside', { className: 'ov-side' },
               cardOn('reach') ? h(ReachCard, { t, sync: s.sync, agent: s.agent, go }) : null,
               cardOn('todo') ? h(TodayCard, { t, cal: s.cal, focus: isOff('focus') ? null : s.focus, vocab: isOff('vocabulary') ? null : s.vocab, go, reload }) : null,
+              cardOn('shop') ? h(ShopCard, { t, res: s.shop, go }) : null,
               cardOn('trip') ? h(TripCard, { t, res: s.trips, go }) : null,
               cardOn('market') || cardOn('crypto') ? h(MarketCard, { t, res: s.market, go, stamp }) : null,
               cardOn('notes') ? h(NotesCard, { t, res: s.notes, go }) : null,
