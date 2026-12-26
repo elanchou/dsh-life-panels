@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { callbackTarget } from './config.js';
 import { createDshControl } from './dsh.js';
 import { createOutbound, buildBriefing } from './outbound.js';
+import { createCallMe } from './callme.js';
 import { createTaskBoard } from './tasks.js';
 import { bearerOf, maskPhone, readBody, safeEqual, sendJson } from './util.js';
 
@@ -16,6 +18,18 @@ const BRIDGE_TOKEN_REF = 'DSH_VOICE_BRIDGE_TOKEN';
 const FORWARD_HEADERS = ['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip', 'cf-ray'];
 
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const WORKER_ROUTES = new Set([
+  'call/start', 'call/end', 'call/briefing', 'outbound/claim', 'outbound/report',
+  'tasks/reply', 'tasks/create', 'send', 'reply', 'cancel',
+]);
+
+export function controlAuth(request) {
+  const path = request.url.pathname.slice(`${BASE}/api/`.length);
+  if (request.method === 'POST' && WORKER_ROUTES.has(path)) {
+    return isLocalRequest(request) ? 'anonymous' : 'deny';
+  }
+  return 'required';
+}
 
 /**
  * State-changing calls must come from the DSH page. A browser cannot add a custom header to a cross-site
@@ -110,12 +124,13 @@ export function createBridge(ctx, getConfig, workers, store) {
       apiPath: `${BASE}/api`,
       agentName: config.agentName,
       assistantName: config.assistantName,
+      incomingVoice: config.incomingVoice,
       allowedCallers: (config.allowedCallers ?? []).length,
       bridgeToken: { ref, configured: info.configured },
       autoStart: config.autoStart,
       workers: workers?.snapshot(),
       activeCalls: [...calls.values()].map((call) => ({
-        from: call.from, startedAt: call.startedAt, hasSession: dsh.sessionOf(call.room) !== undefined,
+        from: call.from, startedAt: call.startedAt, voice: call.voice, hasSession: dsh.sessionOf(call.room) !== undefined,
       })),
       outbound: await outbound.snapshot(),
       events,
@@ -181,7 +196,8 @@ export function createBridge(ctx, getConfig, workers, store) {
       const result = await outbound.requestManual(String(body?.note ?? ''), tasks);
       return sendJson(res, result.ok ? 200 : 409, result);
     }
-    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    if (req.method !== 'POST' || !WORKER_ROUTES.has(route)) return sendJson(res, 405, { error: 'method not allowed' });
+    if (!isLocalRequest(req)) return sendJson(res, 403, { error: 'control API is local only' });
     const expected = await bridgeToken();
     if (!expected || !safeEqual(bearerOf(req), expected)) return sendJson(res, 401, { error: 'unauthorized' });
     const body = await readJson(req);
@@ -205,6 +221,9 @@ export function createBridge(ctx, getConfig, workers, store) {
       }
       const known = { from };
       const outboundId = String(body.outboundId ?? '');
+      const config = getConfig();
+      const voice = !outboundId && config.incomingVoice === 'dot' && callbackTarget(config) === String(body.userId)
+        ? 'dot' : 'lucy';
       if (outboundId) {
         const plan = outbound.current(outboundId);
         if (!plan) return sendJson(res, 200, { allowed: false });
@@ -213,13 +232,13 @@ export function createBridge(ctx, getConfig, workers, store) {
         known.briefing = buildBriefing(getConfig().language, { manual: plan.manual, note: plan.note, tasks });
         known.outgoing = true;
       }
-      calls.set(room, { room, from, startedAt: Date.now(), outgoing: known.outgoing === true });
+      calls.set(room, { room, from, startedAt: Date.now(), outgoing: known.outgoing === true, voice });
       rooms.set(room, known);
       for (const [key, value] of rooms) {
         if (value.endedAt !== undefined && Date.now() - value.endedAt > KNOWN_ROOM_TTL_MS) rooms.delete(key);
       }
-      log('accepted', `${known.outgoing ? 'outgoing call to' : 'call'} ${from} in room ${room}`);
-      return sendJson(res, 200, { allowed: true, agentName: getConfig().agentName });
+      log('accepted', `${known.outgoing ? 'outgoing call to' : 'call'} ${from} → ${voice}`);
+      return sendJson(res, 200, { allowed: true, agentName: config.agentName, voice });
     }
 
     if (route === 'call/briefing') {
@@ -294,5 +313,5 @@ export function createBridge(ctx, getConfig, workers, store) {
     return sendJson(res, 404, { error: 'unknown route' });
   }
 
-  return { handleApi, refreshBoard: () => board.refresh() };
+  return { handleApi, refreshBoard: () => board.refresh(), callMe: createCallMe(outbound, workers) };
 }

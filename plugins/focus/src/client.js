@@ -211,9 +211,9 @@ window.__ModuleLoader__.load({
     const zh = {
       dateLocale: 'zh-CN', panel: '专注', title: '专注',
       ph_focus: '专注', ph_short: '短休息', ph_long: '长休息', ready: '准备好了',
-      start: '开始', resume: '继续', pause: '暂停', stop: '结束', skip: '跳过', startNext: '开始{p}',
+      start: '开始', resume: '继续', pause: '暂停', stop: '结束', skip: '跳过',
       taskPlaceholder: '这一轮要做什么？', cycle: '第 {n} / {m} 个番茄',
-      statToday: '今日番茄', statMinutes: '今日专注', statWeek: '本周专注', statStreak: '连续天数',
+      statToday: '今日番茄', statStreak: '连续天数',
       min: '{n} 分钟', hm: '{h} 小时 {m} 分',
       noise: '白噪音', noiseAuto: '专注时自动播放，休息时停止', play: '播放', stopNoise: '停止', volume: '音量',
       s_rain: '雨声', s_ocean: '海浪', s_fire: '篝火', s_pink: '粉噪音', s_brown: '棕噪音', s_white: '白噪音',
@@ -222,14 +222,13 @@ window.__ModuleLoader__.load({
       settings: '时长设置', focusMin: '专注', shortMin: '短休息', longMin: '长休息', longEvery: '几轮后长休息', dailyGoal: '每日目标',
       autoBreak: '专注结束自动开始休息', autoFocus: '休息结束自动开始专注', minutesUnit: '分钟', roundsUnit: '轮', pomoUnit: '个',
       loadFailed: '操作失败：{error}', retry: '重试', delete: '删除',
-      hint: '可以在对话里说“开一个 50 分钟的番茄，写周报”或“这周我专注了多久”',
     };
     const en = {
       dateLocale: 'en-US', panel: 'Focus', title: 'Focus',
       ph_focus: 'Focus', ph_short: 'Short break', ph_long: 'Long break', ready: 'Ready',
-      start: 'Start', resume: 'Resume', pause: 'Pause', stop: 'End', skip: 'Skip', startNext: 'Start {p}',
+      start: 'Start', resume: 'Resume', pause: 'Pause', stop: 'End', skip: 'Skip',
       taskPlaceholder: 'What are you working on?', cycle: 'Pomodoro {n} of {m}',
-      statToday: 'Pomodoros today', statMinutes: 'Focused today', statWeek: 'This week', statStreak: 'Day streak',
+      statToday: 'Pomodoros today', statStreak: 'Day streak',
       min: '{n} min', hm: '{h}h {m}m',
       noise: 'White noise', noiseAuto: 'Plays during focus, stops on breaks', play: 'Play', stopNoise: 'Stop', volume: 'Volume',
       s_rain: 'Rain', s_ocean: 'Ocean', s_fire: 'Campfire', s_pink: 'Pink noise', s_brown: 'Brown noise', s_white: 'White noise',
@@ -238,7 +237,6 @@ window.__ModuleLoader__.load({
       settings: 'Durations', focusMin: 'Focus', shortMin: 'Short break', longMin: 'Long break', longEvery: 'Long break every', dailyGoal: 'Daily goal',
       autoBreak: 'Start breaks automatically', autoFocus: 'Start focus automatically after breaks', minutesUnit: 'min', roundsUnit: 'rounds', pomoUnit: '',
       loadFailed: 'Action failed: {error}', retry: 'Retry', delete: 'Delete',
-      hint: 'Ask in chat: “Start a 50-minute pomodoro for the weekly report” or “How long did I focus this week?”',
     };
 
     Object.assign(ICONS, {
@@ -287,14 +285,14 @@ window.__ModuleLoader__.load({
       const commitTask = () => { if ((tm && tm.phase === 'focus' ? tm.task : v.recentTasks[0] || '') !== task.trim()) act({ action: 'task', task: task.trim() }); };
       const startFocus = () => act({ action: 'start', phase: 'focus', task: task.trim() });
       const cycleN = phase === 'focus' ? (v.cycle % v.settings.longEvery) + 1 : (v.cycle % v.settings.longEvery) || v.settings.longEvery;
-      return h('section', { className: 'lp-card fc-timer is-' + phase, style: { '--fc-tone': 'var(' + PHASE_TONE[phase] + ')' } },
+      return h('section', { className: 'fc-timer is-' + phase, style: { '--fc-tone': 'var(' + PHASE_TONE[phase] + ')' } },
         h(Tabs, { value: phase, onChange: (p) => act({ action: 'start', phase: p, task: p === 'focus' ? task.trim() : undefined }), items: ['focus', 'short', 'long'].map((p) => ({ id: p, label: t('ph_' + p) })) }),
         h('div', { className: 'fc-ring-wrap' },
           h('svg', { className: 'fc-ring', viewBox: '0 0 240 240', 'aria-hidden': true },
             h('circle', { className: 'fc-ring-track', cx: 120, cy: 120, r: R }),
             h('circle', { className: 'fc-ring-fill', cx: 120, cy: 120, r: R, strokeDasharray: C, strokeDashoffset: C * (1 - frac), transform: 'rotate(-90 120 120)' })),
           h('div', { className: 'fc-ring-center' },
-            h('span', { className: 'fc-phase' }, tm ? t('ph_' + tm.phase) + (tm.state === 'paused' ? ' · ' + t('pause') : '') : t('ready')),
+            h('span', { className: 'fc-phase' }, tm ? t('ph_' + tm.phase) + (tm.state === 'paused' ? ' ' + t('pause') : '') : t('ready')),
             h('span', { className: 'fc-clock', role: 'timer', 'aria-live': 'off' }, fmtClock(left)),
             h('span', { className: 'fc-cycle' }, t('cycle', { n: cycleN, m: v.settings.longEvery })))),
         phase === 'focus' ? h('input', {
@@ -317,9 +315,8 @@ window.__ModuleLoader__.load({
       const { t, v } = props;
       const tm = v.timer;
       const focusing = tm && tm.phase === 'focus' && tm.state === 'running';
-      return h('section', { className: 'lp-card fc-noise' },
-        h('div', { className: 'lp-card-head' },
-          h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'volume', className: 'lp-ico' }), t('noise')),
+      return h('section', { className: 'fc-noise' },
+        h('div', { className: 'lp-h2' }, t('noise'),
           h('button', { type: 'button', className: 'lp-ghost' + (noise.playing ? ' is-on' : ''), onClick: () => (noise.playing ? noiseOff() : noiseOn()) },
             h(Icon, { name: noise.playing ? 'pause' : 'play', size: 14 }), noise.playing ? t('stopNoise') : t('play'))),
         h('div', { className: 'fc-sounds' }, SOUNDS.map((s) => h('button', {
@@ -339,8 +336,8 @@ window.__ModuleLoader__.load({
       const { t, v } = props;
       const lang = safeLocale(t);
       const max = Math.max(v.settings.focusMin, ...v.stats.week.map((d) => d.minutes));
-      return h('section', { className: 'lp-card fc-stats' },
-        h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'calendar', className: 'lp-ico' }), t('week')),
+      return h('section', { className: 'fc-stats' },
+        h('h2', { className: 'lp-h2' }, t('week')),
         h('div', { className: 'fc-chart' }, v.stats.week.map((d) => h('div', { key: d.date, className: 'fc-col' + (d.date === v.stats.today.date ? ' is-today' : ''), title: fmtMin(d.minutes, t) },
           h('span', { className: 'fc-col-n' }, d.minutes ? d.minutes : ''),
           h('div', { className: 'fc-col-bar' }, h('i', { style: { height: (d.minutes / max) * 100 + '%' } })),
@@ -354,7 +351,7 @@ window.__ModuleLoader__.load({
           h('i', { className: 'fc-dot' + (s.completed ? '' : ' is-partial') }),
           h('span', { className: 'fc-recent-time' }, new Date(s.startedAt).toLocaleString(lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
           h('span', { className: 'fc-task-name' }, s.task || t('ph_focus')),
-          h('span', { className: 'lp-muted' }, fmtMin(s.minutes, t) + (s.completed ? '' : ' · ' + t('partial'))),
+          h('span', { className: 'lp-muted' }, fmtMin(s.minutes, t) + (s.completed ? '' : '  ' + t('partial'))),
           h('button', { type: 'button', className: 'lp-round lp-round-sm is-danger fc-del', onClick: () => act({ action: 'delete_session', id: s.id }), 'aria-label': t('delete'), title: t('delete') }, h(Icon, { name: 'trash', size: 13 })))))
           : h('p', { className: 'lp-muted fc-none' }, t('noRecent')));
     }
@@ -369,8 +366,8 @@ window.__ModuleLoader__.load({
           unit ? h('span', null, t(unit)) : null));
       const check = (key) => h('label', { className: 'fc-check' },
         h('input', { type: 'checkbox', checked: !!v.settings[key], onChange: (e) => act({ action: 'settings', [key]: e.target.checked }) }), h('span', null, t(key)));
-      return h('section', { className: 'lp-card fc-settings' },
-        h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'settings', className: 'lp-ico' }), t('settings')),
+      return h('section', { className: 'fc-settings' },
+        h('h2', { className: 'lp-h2' }, t('settings')),
         h('div', { className: 'fc-nums' }, num('focusMin', 'minutesUnit', 1, 180), num('shortMin', 'minutesUnit', 1, 60), num('longMin', 'minutesUnit', 1, 90),
           num('longEvery', 'roundsUnit', 2, 12), num('dailyGoal', 'pomoUnit', 1, 24)),
         check('autoBreak'), check('autoFocus'));
@@ -380,57 +377,51 @@ window.__ModuleLoader__.load({
       const t = props.t || ((k) => k);
       const c = useCtl();
       useEffect(() => { refresh(); const id = setInterval(refresh, 30000); return () => clearInterval(id); }, []);
+      const [setup, setSetup] = useState(false);
       const v = c.view;
       const s = v ? v.stats : null;
       return h('div', { className: 'lp-root fc-root' + (v && v.timer ? ' is-' + v.timer.phase : '') },
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, new Date().toLocaleDateString(safeLocale(t), { month: 'long', day: 'numeric', weekday: 'long' })), h('h1', { className: 'lp-title' }, t('title'))),
-            s ? h('div', { className: 'lp-stats' },
-              h(Stat, { icon: 'timer', value: s.today.count + ' / ' + s.today.goal, label: t('statToday'), tone: s.today.count >= s.today.goal ? 'tone-success' : 'tone-error' }),
-              h(Stat, { icon: 'clock', value: fmtMin(s.today.minutes, t), label: t('statMinutes'), tone: 'tone-brand' }),
-              h(Stat, { icon: 'calendar', value: fmtMin(s.weekMinutes, t), label: t('statWeek') }),
-              h(Stat, { icon: 'flame', value: s.streak, label: t('statStreak'), tone: s.streak ? 'tone-warn' : undefined })) : null),
+          h(Head, { title: t('title'), note: s ? [t('statToday') + ' ' + s.today.count + ' / ' + s.today.goal, s.today.minutes ? fmtMin(s.today.minutes, t) : '', s.streak > 1 ? t('statStreak') + ' ' + s.streak : ''].filter(Boolean).join('   ') : null },
+            h('button', { type: 'button', className: 'lp-round', 'aria-expanded': setup, onClick: () => setSetup(!setup), title: t('settings'), 'aria-label': t('settings') }, h(Icon, { name: setup ? 'x' : 'settings', size: 16 }))),
           h(ErrorBar, { error: c.error ? t('loadFailed', { error: c.error }) : null, onRetry: refresh, retryLabel: t('retry'), onClose: () => { ctl.error = null; emit(); } }),
-          !v ? h('div', { className: 'lp-card' }, h('div', { className: 'lp-skel', style: { height: 360 } }))
+          setup && v ? h(SettingsCard, { t, v }) : null,
+          !v ? h('div', { className: 'lp-skel', style: { height: 360 } })
             : h('div', { className: 'fc-grid' },
-              h('div', { className: 'fc-col-main' }, h(TimerCard, { t, v }), h(NoiseCard, { t, v })),
-              h('div', { className: 'fc-col-side' }, h(StatsCard, { t, v }), h(SettingsCard, { t, v }))),
-          h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 14 }), t('hint'))),
+              h('div', { className: 'fc-col-main' }, h(TimerCard, { t, v })),
+              h('div', { className: 'fc-col-side' }, h(NoiseCard, { t, v }), h(StatsCard, { t, v })))),
         h('style', null, KIT_CSS + CSS));
     }
 
     const CSS = [
-      '.fc-root{--lp-amb-a:var(' + ERR + ');--lp-amb-b:var(' + WARN + ');--lp-amb-c:var(' + BRAND + ')}',
-      '.fc-root.is-short{--lp-amb-a:var(' + OK + ');--lp-amb-b:var(' + BRAND + ');--lp-amb-c:var(' + OK + ')}',
-      '.fc-root.is-long{--lp-amb-a:var(' + BRAND + ');--lp-amb-b:var(' + OK + ');--lp-amb-c:var(' + BRAND + ')}',
       '.fc-glyph{position:relative;display:inline-flex}',
       '.fc-glyph-dot{position:absolute;top:-1px;right:-2px;width:7px;height:7px;border-radius:50%;background:var(' + ERR + ');box-shadow:0 0 0 2px var(--dsw-specific-sidebar-fill,var(--dsw-alias-bg-base))}',
       '.fc-glyph-dot.is-short,.fc-glyph-dot.is-long{background:var(' + OK + ')}',
-      '.fc-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}',
-      '.fc-col-main,.fc-col-side{display:flex;flex-direction:column;gap:14px;min-width:0}',
+      '.fc-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);gap:56px;align-items:start}',
+      '.fc-col-main,.fc-col-side{display:flex;flex-direction:column;gap:34px;min-width:0}',
       '.fc-timer{display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 18px 22px}',
-      '.fc-ring-wrap{position:relative;width:min(280px,72vw);aspect-ratio:1}',
+      '.fc-ring-wrap{position:relative;width:min(340px,72vw);aspect-ratio:1}',
       '.fc-ring{width:100%;height:100%}',
       '.fc-ring circle{fill:none;stroke-width:9}',
       '.fc-ring-track{stroke:' + tint('--dsw-alias-label-primary', 8) + '}',
-      '.fc-ring-fill{stroke:var(--fc-tone);stroke-linecap:round;transition:stroke-dashoffset .3s linear,stroke .3s;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--fc-tone) 45%,transparent))}',
+      '.fc-ring-fill{stroke:var(--fc-tone);stroke-linecap:round;transition:stroke-dashoffset .3s linear,stroke .3s}',
       '.fc-ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}',
       '.fc-phase{font-size:13px;font-weight:600;color:var(--fc-tone)}',
-      '.fc-clock{font-size:60px;line-height:68px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+      '.fc-clock{font-size:72px;line-height:82px;font-weight:300;letter-spacing:-.03em;font-variant-numeric:tabular-nums}',
       '.fc-cycle{font-size:12px;color:' + FG2 + '}',
       '.fc-task{max-width:360px;text-align:center}',
       '.fc-task-gap{height:34px}',
       '.fc-controls{display:flex;align-items:center;justify-content:center;gap:18px}',
       '.fc-side{width:44px;height:44px}',
       '.fc-side:disabled{opacity:.35;cursor:default}',
-      '.fc-main{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 30px;border:0;border-radius:999px;background:var(--fc-tone);color:#fff;font-size:16px;font-weight:650;cursor:pointer;box-shadow:0 8px 22px -10px var(--fc-tone);transition:filter .15s,transform .15s}',
-      '.fc-main:hover{filter:brightness(1.07);transform:translateY(-1px)}',
+      '.fc-main{display:inline-flex;align-items:center;gap:8px;height:50px;padding:0 30px;border:0;border-radius:25px;background:var(--fc-tone);color:#fff;font-size:16px;font-weight:650;cursor:pointer}',
+      '.fc-timer.is-long .fc-main{color:' + ON_BRAND + '}',
+      '.fc-main:hover{filter:brightness(1.07)}',
       '.fc-noise .lp-ghost.is-on{color:var(' + BRAND + ')}',
       '.fc-sounds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}',
-      '.fc-sound{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:14px;border:1px solid var(--lp-glass-edge);' + GLASS_SOFT + ';color:' + FG2 + ';font-size:12.5px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}',
+      '.fc-sound{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:10px;border:0;' + GLASS_SOFT + ';color:' + FG2 + ';font-size:13px;cursor:pointer}',
       '.fc-sound:hover{color:' + FG + '}',
-      '.fc-sound.is-active{color:var(' + BRAND + ');border-color:' + tint(BRAND, 45) + ';background:' + tint(BRAND, 10) + '}',
+      '.fc-sound.is-active{color:' + FG + ';background:' + tint('--dsw-alias-label-primary', 10) + '}',
       '.fc-sound.is-playing svg{animation:fc-breathe 2.4s ease-in-out infinite}',
       '@keyframes fc-breathe{50%{transform:scale(1.12);opacity:.75}}',
       '.fc-volume{display:flex;align-items:center;gap:10px;color:' + FG2 + ';margin-bottom:10px}',
@@ -459,7 +450,7 @@ window.__ModuleLoader__.load({
       '.fc-del{opacity:0}',
       '.fc-recent li:hover .fc-del,.fc-del:focus-visible{opacity:1}',
       '.fc-none{margin:0;font-size:12.5px}',
-      '.fc-nums{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-bottom:6px}',
+      '.fc-settings{margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid var(--lp-glass-edge)}', '.fc-nums{display:flex;flex-wrap:wrap;gap:10px 28px;margin-bottom:6px}',
       '.fc-num{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px}',
       '.fc-num .lp-field input{width:44px;text-align:right}',
       '@media (max-width:860px){.fc-grid{grid-template-columns:1fr}}',

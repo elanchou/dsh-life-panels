@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
 
     const zh = {
       dateLocale: 'zh-CN', panel: '电视', title: 'IPTV',
-      tabAll: '全部', tabFav: '收藏', search: '搜索频道或分组', allGroups: '全部',
+      tabAll: '全部', tabFav: '收藏', search: '搜索频道或分组', ungrouped: '未分类', allGroups: '全部',
       nothing: '今晚看点什么？', nothingHint: '从右侧频道列表挑一个，或在对话里说“打开 CCTV-1”', openGuide: '打开频道列表',
       sourceFailed: '该频道的源无响应或已失效（{detail}），换一个频道试试', buffering: '正在连接信号…', playerError: '无法播放：{error}',
       retry: '重试', nextCh: '下一个频道', prevCh: '上一个频道', openRaw: '复制流地址', copied: '已复制',
@@ -30,10 +30,11 @@ window.__ModuleLoader__.load({
       proxyUrl: '代理地址，如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080', proxyOn: '启用代理', proxyLists: '播放列表也走代理',
       proxySave: '保存', proxyTest: '测试', proxyTesting: '测试中…', proxySaved: '已保存代理设置', proxyOk: '代理可用（{via}，{ms} ms）',
       proxyBadge: '代理', proxyOff: '直连',
+      rescuing: '这个源没有信号，正在找其他来源…', rescueNone: '{error}；也没有找到其他可用来源', rescued: '已换到可用来源', rescuedFav: '已换到可用来源，收藏也更新了', tickerOn: '显示行情', tickerOff: '隐藏行情', dismiss: '知道了',
     };
     const en = {
       dateLocale: 'en-US', panel: 'TV', title: 'IPTV',
-      tabAll: 'All', tabFav: 'Favorites', search: 'Search channels or groups', allGroups: 'All',
+      tabAll: 'All', tabFav: 'Favorites', search: 'Search channels or groups', ungrouped: 'Unsorted', allGroups: 'All',
       nothing: 'What are we watching?', nothingHint: 'Pick a channel from the guide, or ask in chat: “Open CCTV-1”', openGuide: 'Open the guide',
       sourceFailed: 'This channel\'s source is down or not responding ({detail}). Try another channel.', buffering: 'Tuning in…', playerError: 'Cannot play: {error}',
       retry: 'Retry', nextCh: 'Next channel', prevCh: 'Previous channel', openRaw: 'Copy stream URL', copied: 'Copied',
@@ -50,6 +51,7 @@ window.__ModuleLoader__.load({
       proxyUrl: 'Proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080', proxyOn: 'Use proxy', proxyLists: 'Also for playlists',
       proxySave: 'Save', proxyTest: 'Test', proxyTesting: 'Testing…', proxySaved: 'Proxy settings saved', proxyOk: 'Proxy works ({via}, {ms} ms)',
       proxyBadge: 'Proxy', proxyOff: 'Direct',
+      rescuing: 'No signal here, looking for another source…', rescueNone: '{error}; no other working source was found', rescued: 'Switched to a working source', rescuedFav: 'Switched to a working source and updated the favorite', tickerOn: 'Show prices', tickerOff: 'Hide prices', dismiss: 'Dismiss',
     };
 
     ICONS.tv = ['M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M9 21h6', 'M8 3l4 2 4-2'];
@@ -65,6 +67,8 @@ window.__ModuleLoader__.load({
     ICONS.remote = ['M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z', 'M12 6.5h.01', 'M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4', 'M10 17.5h4'];
     ICONS.list = ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'];
     ICONS.up = ['M6 15l6-6 6 6'];
+
+    ICONS.chart = ['M4 19V5', 'M4 19h16', 'M7 15l3.5-4 3 2.5L19 7'];
 
     /* Shared across panel remounts so the player script loads once. */
     const loader = { promise: null };
@@ -98,7 +102,7 @@ window.__ModuleLoader__.load({
     function createEngine() {
       const listeners = new Set();
       const hosts = [];
-      let snap = { channel: null, state: 'idle', error: '', paused: false, pip: false, muted: false, volume: 1, panel: false };
+      let snap = { channel: null, state: 'idle', error: '', paused: false, pip: false, muted: false, volume: 1, panel: false, rescuing: false };
       let video = null;
       let hls = null;
       let gen = 0;
@@ -115,7 +119,7 @@ window.__ModuleLoader__.load({
         on('waiting', () => { if (!v.paused && snap.state !== 'error') set({ state: 'loading' }); });
         on('pause', () => { if (!snap.paused) set({ paused: true }); });
         on('play', () => { if (snap.paused) set({ paused: false }); });
-        on('error', () => { if (!hls && snap.channel) set({ state: 'error', error: (v.error && v.error.message) || 'unsupported stream' }); });
+        on('error', () => { if (!hls && snap.channel && v.getAttribute('src')) broken((v.error && v.error.message) || 'unsupported stream'); });
         on('enterpictureinpicture', () => set({ pip: true }));
         on('leavepictureinpicture', () => set({ pip: false }));
         video = v;
@@ -139,6 +143,26 @@ window.__ModuleLoader__.load({
         if (hls) { hls.destroy(); hls = null; }
         if (video) { video.removeAttribute('src'); try { video.load(); } catch { /* detached */ } }
       }
+      /**
+       * The channel does not play: ask the host for the same station from another playlist and switch to it. Each source
+       * is looked up once in five minutes, so two dead sources cannot send the player back and forth.
+       */
+      const looked = new Map(); // url -> time
+      function broken(msg) {
+        const from = snap.channel;
+        const my = gen;
+        if (!from) return;
+        if (Date.now() - (looked.get(from.url) || 0) < 5 * 60 * 1000) { set({ state: 'error', error: msg, rescuing: false }); return; }
+        looked.set(from.url, Date.now());
+        set({ state: 'loading', rescuing: true });
+        const limit = new Promise((resolve) => setTimeout(() => resolve({ channel: null }), 30000));
+        Promise.race([call({ action: 'rescue', id: from.id, name: from.name, url: from.url }), limit]).catch(() => ({ channel: null })).then((r) => {
+          if (my !== gen) return; // the viewer moved on
+          if (!r.channel) { set({ state: 'error', error: t('rescueNone', { error: msg }), rescuing: false }); return; }
+          start(r.channel);
+          emit('rescued', { channel: r.channel, repaired: !!r.repaired });
+        });
+      }
       function start(channel) {
         const v = el();
         place();
@@ -146,8 +170,8 @@ window.__ModuleLoader__.load({
         const my = gen;
         const live = () => my === gen;
         v.muted = snap.muted; v.volume = snap.volume;
-        set({ channel, state: 'loading', error: '', paused: false });
-        const fail = (msg) => { if (live()) set({ state: 'error', error: msg }); };
+        set({ channel, state: 'loading', error: '', paused: false, rescuing: false });
+        const fail = (msg) => { if (live()) broken(msg); };
         const go = () => { const p = v.play(); if (p && p.catch) p.catch(() => { if (live()) set({ paused: true }); }); };
         const src = streamUrl(channel.url);
         loadHls().then((Hls) => {
@@ -170,12 +194,12 @@ window.__ModuleLoader__.load({
             inst.attachMedia(v);
           } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
             v.src = src; go();
-          } else fail('HLS is not supported in this browser');
-        }).catch((e) => fail(e.message));
+          } else set({ state: 'error', error: 'HLS is not supported in this browser' });
+        }).catch((e) => { if (live()) set({ state: 'error', error: e.message }); });
       }
       const hasPanel = () => hosts.some((x) => x.rank >= 3);
       function exitPip() { if (video && document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {}); }
-      function stop() { exitPip(); teardown(); set({ channel: null, state: 'idle', error: '', paused: false }); }
+      function stop() { exitPip(); teardown(); set({ channel: null, state: 'idle', error: '', paused: false, rescuing: false }); }
       return {
         get: () => snap,
         subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -194,7 +218,7 @@ window.__ModuleLoader__.load({
         retry() { if (snap.channel) start(snap.channel); },
         toggle() {
           if (!video || !snap.channel) return;
-          if (video.paused) { const p = video.play(); if (p && p.catch) p.catch(() => {}); } else video.pause();
+          if (video.paused) { const pods = lifeReg().podcasts; if (pods) pods.pause(); const p = video.play(); if (p && p.catch) p.catch(() => {}); } else video.pause();
         },
         setMuted(m) { set({ muted: !!m }); if (video) video.muted = !!m; },
         setVolume(n) { set({ volume: n, muted: n === 0 }); if (video) { video.volume = n; video.muted = n === 0; } },
@@ -209,7 +233,92 @@ window.__ModuleLoader__.load({
     }
     const engine = createEngine();
     const ui = { ctx: null, restored: false, mini: { right: 24, bottom: 24 }, lineup: [], listeners: new Set() };
-    const emit = (type, data) => { for (const fn of [...ui.listeners]) fn(type, data); };
+    const emit = (type, data) => {
+      if (type === 'rescued') pops.push({ kind: 'info', title: engine.t(data.repaired ? 'rescuedFav' : 'rescued'), body: data.channel.name });
+      for (const fn of [...ui.listeners]) fn(type, data);
+    };
+    /** Start a channel from anywhere in the app and remember it as the last one watched. */
+    function playChannel(c) {
+      const pods = lifeReg().podcasts; if (pods) pods.pause(); // one sound at a time
+      ui.restored = true;
+      engine.play(c);
+      call({ action: 'last', id: c.id, name: c.name, url: c.url, logo: c.logo, group: c.group }).catch(() => {});
+    }
+
+    function makeStore(value) {
+      const subs = new Set();
+      return {
+        get: () => value,
+        set(v) { value = v; for (const f of [...subs]) f(); },
+        subscribe(f) { subs.add(f); return () => { subs.delete(f); }; },
+        size: () => subs.size,
+      };
+    }
+    function useStore(store) {
+      const [, force] = useState(0);
+      useEffect(() => store.subscribe(() => force((n) => n + 1)), []);
+      return store.get();
+    }
+
+    /** Messages over the picture (price alerts, reminders, a replaced source), shown in the panel and the mini player alike. */
+    const pops = (() => {
+      const store = makeStore([]);
+      const drop = (id) => store.set(store.get().filter((p) => p.id !== id));
+      return { ...store, drop, push(p) { const id = Math.random().toString(36).slice(2); store.set([...store.get(), { ...p, id }].slice(-3)); setTimeout(() => drop(id), p.kind === 'info' ? 5000 : 15000); } };
+    })();
+
+    /**
+     * Prices and alerts while something plays. They come from the Market and ElansStack plugins; when one is not
+     * installed (404) its half stays quiet. Nothing is asked while no channel plays or the page is hidden.
+     */
+    const prices = makeStore({ items: [], on: (() => { try { return localStorage.getItem('iptv.ticker') === 'on'; } catch { return false; } })() });
+    function createPriceWatch() {
+      const market = makeCall('/plugin-api/market');
+      const hub = makeCall('/plugin-api/elans-stack');
+      const off = { market: false, hub: false };
+      let seenAt = null;
+      let at = 0;
+      const load = async () => {
+        if (!engine.get().channel || document.hidden || Date.now() - at < 5000) return;
+        at = Date.now();
+        await Promise.all([
+          off.market || !prices.get().on ? null : market({ action: 'ticker' }).then((r) => prices.set({ ...prices.get(), items: r.items.slice(0, 5), late: false }), (e) => {
+            if (e.status === 404) off.market = true;
+            prices.set({ ...prices.get(), items: off.market ? [] : prices.get().items, late: true });
+          }),
+          off.hub ? null : hub({ action: 'watch' }).then((r) => {
+            const newest = r.feed.length ? r.feed[0].at : 0;
+            // What fired before the TV was on is on the Today page; only news from now on goes over the picture.
+            if (seenAt !== null) for (const f of r.feed.filter((x) => x.at > seenAt).reverse()) pops.push({ kind: f.kind, title: f.title, body: f.body });
+            seenAt = Math.max(seenAt || 0, newest);
+          }, (e) => { if (e.status === 404) off.hub = true; }),
+        ]);
+      };
+      const id = setInterval(load, 10000);
+      const unsub = engine.subscribe(load);
+      return () => { clearInterval(id); unsub(); };
+    }
+    const setTicker = (on) => {
+      try { localStorage.setItem('iptv.ticker', on ? 'on' : 'off'); } catch { /* storage blocked */ }
+      prices.set({ ...prices.get(), on });
+    };
+
+    function PriceStrip() {
+      const p = useStore(prices);
+      if (!p.on || !p.items.length) return null;
+      const down = (() => { try { return localStorage.getItem('market.updown') === 'down'; } catch { return false; } })();
+      return h('div', { className: 'tv-px' + (down ? ' is-flip' : '') + (p.late ? ' is-late' : ''), 'aria-hidden': true }, p.items.map((i) => h('span', { key: i.key, className: 'tv-px-i ' + (i.pct > 0 ? 'is-up' : i.pct < 0 ? 'is-down' : '') },
+        i.symbol, h('b', null, i.price.toLocaleString('en-US', { maximumFractionDigits: i.price >= 1000 ? 0 : i.price >= 1 ? 2 : 6 })),
+        i.pct === null ? null : h('em', null, (i.pct > 0 ? '+' : '') + i.pct.toFixed(2) + '%'))));
+    }
+    function Pops(props) {
+      const list = useStore(pops);
+      if (!list.length) return null;
+      return h('div', { className: 'tv-pops' + (props.small ? ' is-small' : ''), role: 'status' }, list.map((p) => h('div', { key: p.id, className: 'tv-pop is-' + p.kind },
+        h(Icon, { name: p.kind === 'alert' ? 'chart' : p.kind === 'reminder' ? 'clock' : 'check', size: 16 }),
+        h('div', null, h('strong', null, p.title), p.body ? h('span', null, p.body) : null),
+        h('button', { type: 'button', 'aria-label': engine.t('dismiss'), title: engine.t('dismiss'), onClick: () => pops.drop(p.id) }, h(Icon, { name: 'x', size: 12 })))));
+    }
 
     /**
      * Page-wide remote receiver. It long-polls the Host for commands from the LAN remote page and reports the
@@ -230,10 +339,8 @@ window.__ModuleLoader__.load({
       }
       const indexOf = (c) => (c ? ui.lineup.findIndex((x) => x.id === c.id) : -1);
       function tune(c, n) {
-        ui.restored = true;
-        engine.play(c);
+        playChannel(c);
         emit('tuned', { c, n });
-        call({ action: 'last', id: c.id, name: c.name, url: c.url, logo: c.logo, group: c.group }).catch(() => {});
       }
       async function step(d) {
         const list = await lineup();
@@ -351,13 +458,16 @@ window.__ModuleLoader__.load({
       }, h(Icon, { name: props.icon, size: props.size || 20, stroke: 1.9 }), props.children || null);
     }
 
+    /** Many playlists label what they could not sort "Undefined". */
+    const groupName = (g, t) => (!g || /^(undefined|null|unknown|uncategorized)$/i.test(g) ? t('ungrouped') : g);
+
     function ChannelRow(props) {
       const { c, n, active, onPlay, onFav, t } = props;
       return h('div', { className: 'tv-row' + (active ? ' is-active' : ''), role: 'listitem', 'data-id': c.id },
         h('button', { type: 'button', className: 'tv-row-main', onClick: () => onPlay(c), title: t('play') + ' ' + c.name },
           h('span', { className: 'tv-row-n' }, active ? h('span', { className: 'tv-eq', 'aria-hidden': true }, h('i'), h('i'), h('i')) : String(n).padStart(2, '0')),
           h(Logo, { c, size: 38 }),
-          h('span', { className: 'tv-row-text' }, h('span', { className: 'tv-row-name' }, c.name), h('span', { className: 'tv-row-group' }, c.group))),
+          h('span', { className: 'tv-row-text' }, h('span', { className: 'tv-row-name' }, c.name), h('span', { className: 'tv-row-group' }, groupName(c.group, t)))),
         h('button', {
           type: 'button', className: 'tv-star' + (c.favorite ? ' is-on' : ''), title: c.favorite ? t('unfav') : t('fav'),
           'aria-label': (c.favorite ? t('unfav') : t('fav')) + ' ' + c.name, onClick: () => onFav(c),
@@ -488,11 +598,12 @@ window.__ModuleLoader__.load({
             h(ProxySettings, { t, onSaved: onChange }))));
     }
 
-    const session = { guide: true }; // survives panel switches within the page
+    const session = { guide: true, tab: '' }; // survives panel switches within the page
 
     function Panel(props) {
       const t = props.t || ((k) => k);
-      const [tab, setTab] = useState('all');
+      const [tab, setTabState] = useState(session.tab || 'fav');
+      const setTab = (v) => { session.tab = v; setTabState(v); };
       const [group, setGroup] = useState('');
       const [query, setQuery] = useState('');
       const [debounced, setDebounced] = useState('');
@@ -531,6 +642,8 @@ window.__ModuleLoader__.load({
         try {
           const r = await call({ action: 'channels', favorites: tab === 'fav', group: group || undefined, query: debounced || undefined, limit, refresh: !!refresh });
           if (!alive.current || mine !== seq.current) return;
+          // The guide opens on the favorites; without any there is nothing to see there, so it shows everything.
+          if (tab === 'fav' && !session.tab && !r.favoriteCount) { setTab('all'); return; }
           setData(r); setError(null); setFavIds({});
           if (!group && !debounced && tab === 'all' && r.items && r.items.length) ui.lineup = r.items;
         } catch (e) { if (alive.current && mine === seq.current) setError(t('loadFailed', { error: e.message })); }
@@ -543,10 +656,13 @@ window.__ModuleLoader__.load({
           else if (type === 'guide') { setGuide(true); wake(); }
           else if (type === 'toast') setError(t(d.key, d));
           else if (type === 'remote') wake();
+          else if (type === 'rescued') reloadRef.current(false);
         };
         ui.listeners.add(fn);
         return () => { ui.listeners.delete(fn); };
       }, []);
+      const reloadRef = useRef(load);
+      reloadRef.current = load; // the listener above lives as long as the panel, load changes with the filters
       const loadLists = useCallback(async () => {
         try { const r = await call({ action: 'playlists' }); if (alive.current) setLists(r.playlists); } catch { /* shown by load() */ }
       }, []);
@@ -555,6 +671,8 @@ window.__ModuleLoader__.load({
         // Restore the last channel once per page load, paused-free but only when nothing is playing yet.
         if (!data || ui.restored || engine.get().channel || !data.last) return;
         ui.restored = true;
+        const pods = lifeReg().podcasts;
+        if (pods && pods.get().playing) return; // looking at the guide does not interrupt an episode
         const l = data.last;
         engine.play({ id: l.id, name: l.name, url: l.url, logo: l.logo, group: l.group });
       }, [data]);
@@ -587,10 +705,8 @@ window.__ModuleLoader__.load({
       const currentFav = current ? (current.id in favIds ? favIds[current.id] : (currentIndex >= 0 ? !!items[currentIndex].favorite : tab === 'fav')) : false;
 
       const tune = (c, index) => {
-        ui.restored = true;
-        engine.play(c);
+        playChannel(c);
         setOsd({ n: index >= 0 ? index + 1 : null, c });
-        call({ action: 'last', id: c.id, name: c.name, url: c.url, logo: c.logo, group: c.group }).catch(() => {});
       };
       const step = (d) => {
         if (!items.length) return;
@@ -660,13 +776,14 @@ window.__ModuleLoader__.load({
         root.addEventListener('scroll', snap);
         return () => root.removeEventListener('scroll', snap);
       }, []);
+      const px = useStore(prices);
       const ambient = current && current.logo ? current.logo : null;
       const proxy = data && data.proxy;
       const cls = 'tv-root' + (guide ? ' has-guide' : '') + (chromeHidden ? ' is-idle' : '') + (fs ? ' is-fs' : '');
 
       const guidePanel = h('aside', { className: 'tv-guide', 'aria-label': t('guide'), 'aria-hidden': !guide },
         h('div', { className: 'tv-guide-head' },
-          h('div', { className: 'tv-seg', role: 'tablist' }, [['all', t('tabAll'), data ? (tab === 'all' ? total : null) : null], ['fav', t('tabFav'), data ? data.favoriteCount : null]].map(([id, label, n]) =>
+          h('div', { className: 'tv-seg', role: 'tablist' }, [['fav', t('tabFav'), data ? data.favoriteCount : null], ['all', t('tabAll'), data ? (tab === 'all' ? total : null) : null]].map(([id, label, n]) =>
             h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': tab === id, className: 'tv-seg-btn' + (tab === id ? ' is-on' : ''), onClick: () => { setTab(id); setGroup(''); } },
               label, n !== null && n !== undefined ? h('span', null, n) : null))),
           h('div', { className: 'tv-guide-tools' },
@@ -678,7 +795,7 @@ window.__ModuleLoader__.load({
         groups.length > 1 || group ? h('div', { className: 'tv-chips', role: 'tablist', 'aria-label': t('allGroups') },
           [{ name: '', count: null }].concat(groups.slice(0, 40)).map((g) => h('button', {
             key: g.name || '*', type: 'button', className: 'tv-chip' + (group === g.name ? ' is-on' : ''), onClick: () => setGroup(g.name),
-          }, g.name || t('allGroups'), g.count ? h('span', null, g.count) : null))) : null,
+          }, g.name ? groupName(g.name, t) : t('allGroups'), g.count ? h('span', null, g.count) : null))) : null,
         h('div', { className: 'tv-list-scroll', role: 'list', ref: listRef },
           !data && !error ? [0, 1, 2, 3, 4, 5, 6, 7].map((i) => h('div', { key: i, className: 'tv-skel' }))
             : items.length === 0 ? h('div', { className: 'tv-guide-empty' }, h(Icon, { name: tab === 'fav' ? 'star' : 'search', size: 22 }), tab === 'fav' && !debounced && !group ? t('emptyFav') : t('empty'))
@@ -699,7 +816,7 @@ window.__ModuleLoader__.load({
             h('h1', null, t('nothing')),
             h('p', null, t('nothingHint')),
             !guide ? h('button', { type: 'button', className: 'tv-pill-btn is-primary', onClick: () => setGuide(true) }, h(Icon, { name: 'list', size: 15 }), t('openGuide')) : null) : null,
-          current && play.state === 'loading' ? h('div', { className: 'tv-center' }, h('span', { className: 'tv-ring' }), h('span', null, t('buffering'))) : null,
+          current && play.state === 'loading' ? h('div', { className: 'tv-center' }, h('span', { className: 'tv-ring' }), h('span', null, play.rescuing ? t('rescuing') : t('buffering'))) : null,
           current && play.state === 'error' ? h('div', { className: 'tv-center is-error' },
             h(Icon, { name: 'alert', size: 30 }),
             h('strong', null, current.name),
@@ -708,6 +825,8 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'tv-pill-btn', onClick: engine.retry }, h(Icon, { name: 'refresh', size: 14 }), t('retry')),
               items.length > 1 ? h('button', { type: 'button', className: 'tv-pill-btn is-primary', onClick: () => step(1) }, t('nextCh'), h(Icon, { name: 'right', size: 14 })) : null)) : null,
           current && play.paused && play.state !== 'error' && play.state !== 'loading' ? h('button', { type: 'button', className: 'tv-bigplay', 'aria-label': t('play'), onClick: togglePlay }, h(PlayGlyph, { paused: true, size: 36 })) : null),
+        current ? h(PriceStrip, null) : null,
+        h(Pops, null),
         osd ? h('div', { className: 'tv-osd', key: osd.c.id + ':' + osd.n },
           osd.n ? h('span', { className: 'tv-osd-n' }, String(osd.n).padStart(2, '0')) : null,
           h('span', { className: 'tv-osd-name' }, osd.c.name)) : null,
@@ -724,7 +843,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'tv-now-text' },
               h('span', { className: 'tv-live' + (play.state === 'playing' ? ' is-on' : '') }, h('i'), play.pip ? t('inPip') : t('live'), currentIndex >= 0 ? h('b', null, 'CH ' + String(currentIndex + 1).padStart(2, '0')) : null),
               h('strong', null, current.name),
-              h('span', null, current.group))),
+              h('span', null, groupName(current.group, t)))),
           h('div', { className: 'tv-ctl' },
             h(Btn, { icon: 'up', label: t('prevCh'), onClick: () => step(-1), disabled: !items.length }),
             h('button', { type: 'button', className: 'tv-btn tv-btn-main', title: play.paused ? t('play') : t('pause'), 'aria-label': play.paused ? t('play') : t('pause'), onClick: togglePlay },
@@ -736,6 +855,7 @@ window.__ModuleLoader__.load({
               h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: muted ? 0 : volume, 'aria-label': t('volume'), style: { '--tv-v': (muted ? 0 : volume) * 100 + '%' },
                 onChange: (e) => engine.setVolume(Number(e.target.value)) })),
             h(Btn, { icon: 'star', label: currentFav ? t('unfav') : t('fav'), on: currentFav, className: 'tv-fav', onClick: () => toggleFav(current) }),
+            px.items.length || !px.on ? h(Btn, { icon: 'chart', label: px.on ? t('tickerOff') : t('tickerOn'), on: px.on, pressed: px.on, onClick: () => setTicker(!px.on) }) : null,
             h(Btn, { icon: copied ? 'check' : 'copy', label: copied ? t('copied') : t('openRaw'), onClick: copy }),
             h(Btn, { icon: 'pip', label: play.pip ? t('exitPip') : t('pip'), on: play.pip, onClick: pip }),
             h(Btn, { icon: fs ? 'collapse' : 'expand', label: fs ? t('exitFullscreen') : t('fullscreen'), onClick: toggleFs }))) : null,
@@ -794,6 +914,7 @@ window.__ModuleLoader__.load({
             h(VideoHost, { rank: 2, className: 'tvm-vhost' }),
             snap.state === 'loading' ? h('div', { className: 'tvm-note' }, h('span', { className: 'tvm-ring' })) : null,
             snap.state === 'error' ? h('div', { className: 'tvm-note is-error' }, h(Icon, { name: 'alert', size: 18 }), h('span', null, snap.error)) : null,
+            h(Pops, { small: true }),
             h('div', { className: 'tvm-top' },
               h('button', { type: 'button', className: 'tvm-btn', title: t('backToTv'), 'aria-label': t('backToTv'), onClick: back }, h(Icon, { name: 'expand', size: 15, stroke: 2 })),
               h('button', { type: 'button', className: 'tvm-btn', title: t('closePlayer'), 'aria-label': t('closePlayer'), onClick: engine.stop }, h(Icon, { name: 'x', size: 15, stroke: 2 })))),
@@ -806,7 +927,18 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'tvm-btn', title: t('pip'), 'aria-label': t('pip'), onClick: engine.pip }, h(Icon, { name: 'pip', size: 16 })))) : null);
     }
 
+    const POP_CSS = [
+      '.tv-pops{position:absolute;z-index:7;top:66px;left:20px;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100% - 40px));pointer-events:none}',
+      '.tv-pop{pointer-events:auto;display:flex;align-items:center;gap:11px;padding:11px 10px 11px 14px;border-radius:14px;color:#f4f5f8;background:rgba(14,16,24,.86);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 40px -14px rgba(0,0,0,.8);animation:tv-pop-in .3s cubic-bezier(.2,.7,.2,1) both}',
+      '.tv-pop.is-alert{border-color:rgba(255,190,80,.55)}', '.tv-pop.is-alert>svg{color:#ffbe50}', '.tv-pop.is-reminder>svg{color:#7ab8ff}', '.tv-pop.is-info>svg{color:#6be3a4}',
+      '.tv-pop>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}', '.tv-pop strong{font-size:14px;font-weight:650}', '.tv-pop span{font-size:12.5px;color:rgba(236,238,245,.7);font-variant-numeric:tabular-nums}',
+      '.tv-pop button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#f4f5f8;cursor:pointer}',
+      '.tv-pops.is-small{top:8px;left:8px;width:calc(100% - 16px);gap:5px}', '.tv-pops.is-small .tv-pop{padding:7px 7px 7px 10px;border-radius:11px}', '.tv-pops.is-small strong{font-size:12.5px}', '.tv-pops.is-small span{font-size:11.5px}',
+      '@keyframes tv-pop-in{from{opacity:0;transform:translateY(-8px)}}',
+      '@media (prefers-reduced-motion:reduce){.tv-pop{animation:none}}',
+    ].join('');
     const MINI_CSS = [
+      POP_CSS,
       '.tvm-dock{position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0;pointer-events:none;overflow:hidden;z-index:-1}',
       '.tvm{position:fixed;z-index:2147483000;width:340px;max-width:calc(100vw - 16px);border-radius:16px;overflow:hidden;pointer-events:auto;cursor:grab;user-select:none;touch-action:none;color:#f4f5f8;font-size:12.5px;background:#07080c;border:1px solid rgba(255,255,255,.1);box-shadow:0 22px 60px -18px rgba(0,0,0,.75),0 0 0 1px rgba(0,0,0,.3);animation:tvm-in .25s cubic-bezier(.2,.7,.2,1) both}',
       '.tvm:active{cursor:grabbing}',
@@ -838,7 +970,6 @@ window.__ModuleLoader__.load({
       '@media (prefers-reduced-motion:reduce){.tvm,.tvm *{animation:none!important;transition:none!important}}',
     ].join('');
 
-    const BRANDV = 'var(' + BRAND + ')';
     const INK = '#f4f5f8';
     const INK2 = 'rgba(236,238,245,.62)';
     const INK3 = 'rgba(236,238,245,.38)';
@@ -846,7 +977,7 @@ window.__ModuleLoader__.load({
     const GW = '372px';
 
     const CSS = [
-      '.tv-root{container-type:inline-size;position:relative;height:100%;overflow:hidden;overflow:clip;background:#05060a;color:' + INK + ';font-size:13px;isolation:isolate;--tv-gw:' + GW + ';--tv-brand:' + BRANDV + '}',
+      '.tv-root{container-type:inline-size;position:relative;height:100%;overflow:hidden;overflow:clip;background:#05060a;color:' + INK + ';font-size:13px;isolation:isolate;--tv-gw:' + GW + ';--tv-brand:#f2f3f5}',
       '.tv-root *,.tv-root *::before,.tv-root *::after{box-sizing:border-box}',
       // :where() keeps the reset at element specificity so every control class can set its own colour.
       ':where(.tv-root) :where(button,input,select){font:inherit}',
@@ -883,6 +1014,12 @@ window.__ModuleLoader__.load({
       '.tv-osd{position:absolute;z-index:4;top:72px;left:28px;display:flex;align-items:baseline;gap:14px;pointer-events:none;text-shadow:0 2px 18px rgba(0,0,0,.6);animation:tv-osd 2.4s ease both}',
       '.tv-osd-n{font-size:56px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:' + INK + '}',
       '.tv-osd-name{font-size:18px;font-weight:600;color:' + INK + ';max-width:46cqw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      POP_CSS,
+      '.tv-px{position:absolute;z-index:3;top:20px;left:50%;transform:translateX(-50%);display:flex;gap:14px;max-width:calc(100% - 330px);overflow:hidden;padding:6px 14px;border-radius:999px;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;color:' + INK2 + ';background:rgba(10,12,18,.55)}',
+      '@container (min-width:980px){.tv-root.has-guide .tv-px{left:calc((100% - var(--tv-gw)) / 2);max-width:calc(100% - var(--tv-gw) - 330px)}}',
+      '@container (max-width:620px){.tv-px{top:62px;max-width:calc(100% - 24px);font-size:11px;gap:10px}.tv-pops{top:96px}}',
+      '.tv-px-i{display:inline-flex;gap:5px}', '.tv-px b{color:' + INK + ';font-weight:600}', '.tv-px em{font-style:normal}',
+      '.tv-px .is-up em{color:#3ddc97}', '.tv-px .is-down em{color:#ff7b82}', '.tv-px.is-flip .is-up em{color:#ff7b82}', '.tv-px.is-flip .is-down em{color:#3ddc97}', '.tv-px.is-late{opacity:.5}',
       '@keyframes tv-osd{0%{opacity:0;transform:translateY(-6px)}10%,75%{opacity:1;transform:none}100%{opacity:0}}',
       /* chrome bars */
       '.tv-chrome{position:absolute;left:0;right:0;z-index:3;transition:opacity .4s ease,transform .4s ease,right .35s cubic-bezier(.2,.7,.2,1)}',
@@ -891,7 +1028,7 @@ window.__ModuleLoader__.load({
       '.tv-root.is-idle .tv-bottom{transform:translateY(8px)}',
       '.tv-top{top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 30px;background:linear-gradient(rgba(0,0,0,.55),transparent)}',
       '.tv-brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;letter-spacing:.01em}',
-      '.tv-brand-mark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:var(--tv-brand);color:#fff}',
+      '.tv-brand-mark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:var(--tv-brand);color:#111318}',
       '.tv-top-tools{display:flex;gap:4px}',
       '.tv-bottom{bottom:0;display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:60px 24px 20px;background:linear-gradient(transparent,rgba(0,0,0,.72) 62%)}',
       '.tv-now{display:flex;align-items:center;gap:14px;min-width:0;flex:1 1 260px}',
@@ -934,7 +1071,7 @@ window.__ModuleLoader__.load({
       '.tv-tag.is-error{color:#ff8a8f;background:rgba(255,80,90,.16)}',
       '.tv-pill-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 15px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:' + INK + ';font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,filter .15s}',
       '.tv-pill-btn:hover:not(:disabled){background:rgba(255,255,255,.16)}',
-      '.tv-pill-btn.is-primary{border-color:transparent;background:var(--tv-brand);color:#fff}',
+      '.tv-pill-btn.is-primary{border-color:transparent;background:var(--tv-brand);color:#111318}',
       '.tv-pill-btn.is-primary:hover:not(:disabled){background:var(--tv-brand);filter:brightness(1.1)}',
       '.tv-pill-btn:disabled{opacity:.4;cursor:default}',
       /* channel guide: docked on wide panels, floating sheet on narrow ones */
@@ -1041,7 +1178,7 @@ window.__ModuleLoader__.load({
       '.tv-switch{flex:none;position:relative;width:34px;height:20px;padding:0;border-radius:999px;border:0;background:rgba(255,255,255,.2);cursor:pointer;transition:background .15s}',
       '.tv-switch i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .18s;box-shadow:0 1px 3px rgba(0,0,0,.35)}',
       '.tv-switch.is-on{background:var(--tv-brand)}',
-      '.tv-switch.is-on i{transform:translateX(14px)}',
+      '.tv-switch.is-on i{transform:translateX(14px);background:#111318}',
       '.tv-switch:disabled{opacity:.4;cursor:default}',
       '@keyframes lp-spin{to{transform:rotate(360deg)}}',
       '@keyframes lp-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}',
@@ -1056,6 +1193,13 @@ window.__ModuleLoader__.load({
         ui.ctx = ctx;
         engine.setT(t);
         ctx.effect(() => () => { engine.destroy(); ui.ctx = null; }, 'iptv: player');
+        ctx.effect(() => createPriceWatch(), 'iptv: prices and alerts');
+        // The Today overview starts channels through this.
+        ctx.effect(() => {
+          const api = { get: engine.get, subscribe: engine.subscribe, play: playChannel, pause: () => { const s = engine.get(); if (s.channel && !s.paused) engine.toggle(); } };
+          lifeReg().tv = api; lifeNotify();
+          return () => { if (lifeReg().tv === api) delete lifeReg().tv; lifeNotify(); };
+        }, 'iptv: continue watching');
         if (!window.__DSH_LAN__) ctx.effect(() => {
           const rx = createRemoteReceiver(() => lifeOpen(ctx, PANEL_ID));
           return () => rx.dispose();

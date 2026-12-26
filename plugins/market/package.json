@@ -1,6 +1,6 @@
 {
   "name": "@local/market",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Global markets: a 3D globe of the world exchanges, world indices, commodities, currencies, crypto, and a watchlist of US and Hong Kong stocks and coins with optional positions. Delayed public quotes, no account or API key.",
   "private": true,
   "license": "MIT",

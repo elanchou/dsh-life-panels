@@ -10,7 +10,6 @@ window.__ModuleLoader__.load({
 
     const zh = {
       dateLocale: 'zh-CN', panel: 'YouTube', title: 'YouTube',
-      statChannels: '订阅频道', statNew: '未看新视频', statToday: '24 小时内更新',
       tabVideos: '最新视频', tabChannels: '我的频道',
       addPlaceholder: '粘贴频道链接、@handle，或输入频道名搜索', add: '订阅', search: '搜索',
       all: '全部', unwatchedOnly: '只看未看', filter: '筛选标题', refresh: '刷新', markAll: '全部标为已看',
@@ -22,11 +21,9 @@ window.__ModuleLoader__.load({
       justNow: '刚刚', minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前',
       loadFailed: '加载失败：{error}', saveFailed: '操作失败：{error}', retry: '重试',
       playerHint: '如果视频没有开始播放，可以点「在 YouTube 打开」',
-      hint: '可以在对话里说“订阅 3Blue1Brown”或“这周我订阅的频道更新了什么”',
     };
     const en = {
       dateLocale: 'en-US', panel: 'YouTube', title: 'YouTube',
-      statChannels: 'Channels', statNew: 'Unwatched new', statToday: 'Last 24 hours',
       tabVideos: 'Latest', tabChannels: 'Channels',
       addPlaceholder: 'Paste a channel link or @handle, or type a name to search', add: 'Subscribe', search: 'Search',
       all: 'All', unwatchedOnly: 'Unwatched only', filter: 'Filter titles', refresh: 'Refresh', markAll: 'Mark all watched',
@@ -38,7 +35,6 @@ window.__ModuleLoader__.load({
       justNow: 'just now', minutesAgo: '{n}m ago', hoursAgo: '{n}h ago', daysAgo: '{n}d ago',
       loadFailed: 'Failed to load: {error}', saveFailed: 'Action failed: {error}', retry: 'Retry',
       playerHint: 'If the video does not start, use “Open on YouTube”',
-      hint: 'Ask in chat: “Subscribe to 3Blue1Brown” or “What did my channels post this week?”',
     };
 
     Object.assign(ICONS, {
@@ -72,7 +68,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'yt-meta-text' },
             h('button', { type: 'button', className: 'yt-title', onClick: () => onPlay(v), title: v.title }, v.title),
             h('div', { className: 'yt-sub' }, v.channel),
-            h('div', { className: 'yt-sub' }, [v.views, v.ago].filter(Boolean).join(' · '))),
+            h('div', { className: 'yt-sub' }, [v.views, v.ago].filter(Boolean).join('  '))),
           h('button', {
             type: 'button', className: 'lp-round lp-round-sm yt-toggle' + (v.watched ? ' is-on' : ''), onClick: () => onToggle(v),
             title: v.watched ? t('markUnwatched') : t('markWatched'), 'aria-label': v.watched ? t('markUnwatched') : t('markWatched'),
@@ -105,7 +101,7 @@ window.__ModuleLoader__.load({
             h(Avatar, { src: v.channelAvatar, name: v.channel, size: 34 }),
             h('div', { className: 'yt-player-text' },
               h('div', { className: 'yt-player-title' }, v.title),
-              h('div', { className: 'yt-sub' }, [v.channel, v.views, v.ago].filter(Boolean).join(' · '))),
+              h('div', { className: 'yt-sub' }, [v.channel, v.views, v.ago].filter(Boolean).join('  '))),
             h('button', { type: 'button', className: 'lp-ghost', onClick: () => onToggle(v) }, h(Icon, { name: v.watched ? 'eyeoff' : 'check', size: 14 }), v.watched ? t('markUnwatched') : t('markWatched')),
             h('a', { className: 'lp-ghost', href: v.url, target: '_blank', rel: 'noreferrer noopener' }, h(Icon, { name: 'external', size: 14 }), t('openYt')),
             h('button', { type: 'button', className: 'lp-round', onClick: onClose, 'aria-label': t('close'), title: t('close') }, h(Icon, { name: 'x', size: 16 }))),
@@ -114,9 +110,8 @@ window.__ModuleLoader__.load({
 
     function SearchResults(props) {
       const { t, results, busyId, onSubscribe, onClose } = props;
-      return h('section', { className: 'lp-card yt-results' },
-        h('div', { className: 'lp-card-head' },
-          h('h3', { className: 'lp-card-title' }, h(Icon, { name: 'search', className: 'lp-ico' }), t('search')),
+      return h('section', { className: 'yt-results' },
+        h('div', { className: 'lp-h2' }, t('search'),
           h('button', { type: 'button', className: 'lp-ghost', onClick: onClose }, t('closeResults'))),
         !results.length ? h(Empty, { icon: 'search', text: t('noResults') })
           : h('ul', { className: 'yt-result-list' }, results.map((r) => h('li', { key: r.id, className: 'yt-result' },
@@ -132,7 +127,7 @@ window.__ModuleLoader__.load({
 
     function ChannelList(props) {
       const { t, channels, onOpen, onUnsubscribe } = props;
-      return h('ul', { className: 'yt-channels' }, channels.map((c) => h('li', { key: c.id, className: 'lp-card yt-channel' },
+      return h('ul', { className: 'yt-channels' }, channels.map((c) => h('li', { key: c.id, className: 'yt-channel' },
         h('button', { type: 'button', className: 'yt-channel-main', onClick: () => onOpen(c.id) },
           h(Avatar, { src: c.avatar, name: c.title, size: 48 }),
           h('div', { className: 'yt-channel-text' },
@@ -145,7 +140,8 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       const t = props.t || ((k) => k);
-      const [data, setData] = useState(null);
+      const [data, setData] = useKept('youtube.data', null);
+      const [adding, setAdding] = useState(false);
       const [error, setError] = useState(null);
       const [notice, setNotice] = useState(null);
       const [tab, setTab] = useState('videos');
@@ -213,50 +209,42 @@ window.__ModuleLoader__.load({
       const all = (data && data.videos) || [];
       const q = query.trim().toLowerCase();
       const visible = all.filter((v) => (!channelId || v.channelId === channelId) && (!unwatched || !v.watched) && (!q || v.title.toLowerCase().includes(q)));
-      const dayAgo = Date.now() - 864e5;
-      const today = all.filter((v) => v.publishedAt && Date.parse(v.publishedAt) > dayAgo).length;
       const newCount = data ? data.newCount : 0;
 
       let body;
       if (!data) body = h('div', { className: 'yt-grid' }, [0, 1, 2, 3, 4, 5].map((i) => h('div', { key: i, className: 'yt-card' }, h('div', { className: 'lp-skel yt-skel-thumb' }), h('div', { className: 'lp-skel', style: { height: 14, margin: '10px 4px', width: '80%' } }))));
-      else if (!channels.length) body = h('div', { className: 'lp-card' }, h(Empty, { icon: 'yt', text: t('empty') }));
+      else if (!channels.length) body = h(Empty, { icon: 'yt', text: t('empty') });
       else if (tab === 'channels') body = h(ChannelList, { t, channels, onOpen: (id) => { setChannelId(id); setTab('videos'); }, onUnsubscribe });
       else {
         body = h(React.Fragment, null,
-          h('div', { className: 'yt-chips' },
-            h('button', { type: 'button', className: 'yt-chip' + (!channelId ? ' is-active' : ''), onClick: () => setChannelId('') }, t('all')),
-            channels.map((c) => h('button', { key: c.id, type: 'button', className: 'yt-chip' + (channelId === c.id ? ' is-active' : ''), onClick: () => setChannelId(channelId === c.id ? '' : c.id), title: c.title },
-              h(Avatar, { src: c.avatar, name: c.title, size: 20 }), h('span', null, c.title), c.newCount ? h('i', { className: 'yt-chip-n' }, c.newCount) : null))),
           visible.length ? h('div', { className: 'yt-grid' }, visible.map((v) => h(VideoCard, { key: v.id, v, t, onPlay, onToggle })))
-            : h('div', { className: 'lp-card' }, h(Empty, { icon: 'yt', text: t('emptyFilter') })));
+            : h(Empty, { icon: 'yt', text: t('emptyFilter') }));
       }
 
       return h('div', { className: 'lp-root yt-root' },
         h('div', { className: 'lp-inner' },
-          h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, 'youtube.com'), h('h1', { className: 'lp-title' }, t('title'))),
-            h('div', { className: 'lp-stats' },
-              h(Stat, { icon: 'users', value: channels.length, label: t('statChannels'), tone: 'tone-brand' }),
-              h(Stat, { icon: 'yt', value: newCount, label: t('statNew'), tone: newCount ? 'tone-error' : undefined }),
-              h(Stat, { icon: 'clock', value: today, label: t('statToday'), tone: today ? 'tone-success' : undefined }))),
+          h(Head, { title: t('title'), note: newCount ? t('newN', { n: newCount }) : null },
+            channels.length ? h(Tabs, { value: tab, onChange: setTab, items: [{ id: 'videos', label: t('tabVideos') }, { id: 'channels', label: t('tabChannels') }] }) : null,
+            channels.length ? h('button', { type: 'button', className: 'lp-ghost', 'aria-expanded': adding, onClick: () => { setAdding(!adding); setResults(null); } }, h(Icon, { name: adding ? 'x' : 'plus', size: 14 }), t('add')) : null,
+            channels.length ? h('button', { type: 'button', className: 'lp-round', onClick: () => load(true), disabled: refreshing, title: t('refresh'), 'aria-label': t('refresh') }, h(Icon, { name: 'refresh', size: 16, className: refreshing ? 'lp-spin' : undefined })) : null),
           h(ErrorBar, { error, onRetry: () => load(true), retryLabel: t('retry'), onClose: () => setError(null) }),
-          h('form', { className: 'lp-bar yt-add', onSubmit: onAdd },
+          !adding && (!data || channels.length) ? null : h('form', { className: 'lp-bar yt-add', onSubmit: onAdd },
             h('span', { className: 'lp-bar-icon' }, h(Icon, { name: 'yt', size: 18 })),
             h('input', { className: 'lp-bar-input', value: input, onChange: (e) => setInput(e.target.value), placeholder: t('addPlaceholder'), 'aria-label': t('addPlaceholder') }),
             h('button', { type: 'submit', className: 'lp-primary', disabled: busy || !input.trim() },
               busy ? h(Icon, { name: 'refresh', size: 14, className: 'lp-spin' }) : h(Icon, { name: looksLikeChannel(input.trim()) ? 'plus' : 'search', size: 14 }),
               looksLikeChannel(input.trim()) ? t('add') : t('search'))),
           results ? h(SearchResults, { t, results, busyId, onSubscribe: subscribe, onClose: () => setResults(null) }) : null,
-          channels.length ? h('div', { className: 'yt-toolbar' },
-            h(Tabs, { value: tab, onChange: setTab, items: [{ id: 'videos', label: t('tabVideos'), count: all.length }, { id: 'channels', label: t('tabChannels'), count: channels.length }] }),
+          tab === 'videos' && all.length ? h('div', { className: 'yt-toolbar' },
+            h('div', { className: 'yt-chips' },
+              h('button', { type: 'button', className: 'yt-chip' + (!channelId ? ' is-active' : ''), onClick: () => setChannelId('') }, t('all')),
+              channels.map((c) => h('button', { key: c.id, type: 'button', className: 'yt-chip' + (channelId === c.id ? ' is-active' : ''), onClick: () => setChannelId(channelId === c.id ? '' : c.id), title: c.title },
+                h(Avatar, { src: c.avatar, name: c.title, size: 20 }), h('span', null, c.title), c.newCount ? h('i', { className: 'yt-chip-n' }, c.newCount) : null))),
             h('div', { className: 'yt-tools' },
-              tab === 'videos' ? h('label', { className: 'lp-field yt-filter' }, h(Icon, { name: 'search', size: 14 }),
-                h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('filter'), 'aria-label': t('filter') })) : null,
-              tab === 'videos' ? h('button', { type: 'button', className: 'lp-ghost' + (unwatched ? ' is-on' : ''), onClick: () => setUnwatched(!unwatched), 'aria-pressed': unwatched }, h(Icon, { name: 'eyeoff', size: 14 }), t('unwatchedOnly')) : null,
-              tab === 'videos' && visible.some((v) => !v.watched) ? h('button', { type: 'button', className: 'lp-ghost', onClick: () => setWatched(visible.filter((v) => !v.watched).map((v) => v.id), true) }, h(Icon, { name: 'check', size: 14 }), t('markAll')) : null,
-              h('button', { type: 'button', className: 'lp-round', onClick: () => load(true), disabled: refreshing, title: t('refresh'), 'aria-label': t('refresh') }, h(Icon, { name: 'refresh', size: 16, className: refreshing ? 'lp-spin' : undefined })))) : null,
-          body,
-          h('p', { className: 'lp-hint' }, h(Icon, { name: 'sparkle', size: 14 }), t('hint'))),
+              h('label', { className: 'yt-only' }, h('input', { type: 'checkbox', checked: unwatched, onChange: (e) => setUnwatched(e.target.checked) }), t('unwatchedOnly')),
+              h('label', { className: 'lp-field yt-filter' }, h(Icon, { name: 'search', size: 14 }), h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: t('filter'), 'aria-label': t('filter') })),
+              visible.some((v) => !v.watched) ? h('button', { type: 'button', className: 'lp-more', onClick: () => setWatched(visible.filter((v) => !v.watched).map((v) => v.id), true) }, t('markAll')) : null)) : null,
+          body),
         notice ? h('div', { className: 'yt-toast', role: 'status' }, h(Icon, { name: 'check', size: 14 }), notice) : null,
         playing ? h(Player, { v: playing, t, onClose: () => setPlaying(null), onToggle }) : null,
         h('style', null, KIT_CSS + CSS));
@@ -264,9 +252,8 @@ window.__ModuleLoader__.load({
 
     const YT_RED = '#ff0033';
     const CSS = [
-      '.yt-root{--lp-amb-a:' + YT_RED + ';--lp-amb-b:var(' + WARN + ');--lp-amb-c:var(' + BRAND + ')}',
       '.yt-add{margin-bottom:14px}',
-      '.yt-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;background:' + tint(ERR, 14) + ';color:var(' + ERR + ');font-weight:650}',
+      '.yt-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;overflow:hidden;' + GLASS_SOFT + ';color:' + FG2 + ';font-weight:650}',
       '.yt-avatar img{width:100%;height:100%;object-fit:cover;display:block}',
       '.yt-sub{font-size:12px;line-height:18px;color:' + FG2 + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.yt-clamp{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
@@ -278,12 +265,12 @@ window.__ModuleLoader__.load({
       '.yt-result-title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.yt-result-title .lp-muted{font-weight:400;font-size:12px}',
       '.yt-sub-btn{height:30px;padding:0 12px}',
-      '.yt-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}',
+      '.yt-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin-bottom:16px}',
       '.yt-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
-      '.yt-filter{min-width:180px}',
-      '.yt-root .lp-ghost.is-on{color:var(' + BRAND + ');border-color:' + tint(BRAND, 40) + '}',
-      '.yt-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px;scrollbar-width:thin}',
-      '.yt-chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px 0 6px;border-radius:999px;border:1px solid var(--lp-glass-edge);' + GLASS_SOFT + ';color:' + FG + ';font-size:12.5px;cursor:pointer;max-width:200px}',
+      '.yt-filter input{width:130px}',
+      '.yt-only{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:' + FG2 + ';cursor:pointer;white-space:nowrap}', '.yt-only input{margin:0;accent-color:var(' + BRAND + ')}',
+      '.yt-chips{flex:1 1 300px;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}',
+      '.yt-chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px 0 6px;border-radius:15px;border:0;' + GLASS_SOFT + ';color:' + FG + ';font-size:13px;cursor:pointer;max-width:200px}',
       '.yt-chip:first-child{padding:0 14px}',
       '.yt-chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.yt-chip.is-active{background:' + FG + ';color:var(--dsw-alias-bg-base);border-color:transparent}',
@@ -292,7 +279,6 @@ window.__ModuleLoader__.load({
       '.yt-card{min-width:0;content-visibility:auto;contain-intrinsic-size:auto 280px}',
       '.yt-thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:0;border-radius:14px;overflow:hidden;cursor:pointer;background:' + L2 + '}',
       '.yt-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}',
-      '.yt-thumb:hover img{transform:scale(1.03)}',
       '.yt-dur{position:absolute;right:8px;bottom:8px;padding:1px 6px;border-radius:6px;background:rgba(0,0,0,.78);color:#fff;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}',
       '.yt-seen{position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;gap:3px;padding:1px 7px 1px 5px;border-radius:6px;background:rgba(0,0,0,.66);color:#fff;font-size:11px}',
       '.yt-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;background:rgba(0,0,0,.18);opacity:0;transition:opacity .15s}',
@@ -306,8 +292,8 @@ window.__ModuleLoader__.load({
       '.yt-toggle{opacity:0;transition:opacity .12s}',
       '.yt-card:hover .yt-toggle,.yt-toggle:focus-visible{opacity:1}',
       '.yt-skel-thumb{aspect-ratio:16/9;border-radius:14px}',
-      '.yt-channels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}',
-      '.yt-channel{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 14px}',
+      '.yt-channels{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 32px}',
+      '.yt-channel{display:flex;align-items:center;gap:8px;padding:10px 0}',
       '.yt-channel-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}',
       '.yt-err{color:var(' + ERR + ')}',
       '.yt-toast{position:sticky;bottom:20px;margin:0 auto;width:max-content;max-width:min(560px,90%);display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;background:var(--lp-glass-strong);border:1px solid var(--lp-glass-edge);box-shadow:inset 0 1px 0 var(--lp-glass-hi),0 12px 30px -8px ' + tint('--dsw-alias-label-primary', 24) + ';' + GLASS_BLUR + ';font-size:12.5px;color:var(' + OK + ')}',

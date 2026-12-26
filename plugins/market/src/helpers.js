@@ -26,16 +26,6 @@
       return globePromise;
     }
 
-    function Spark(props) {
-      const { candles, base } = props;
-      if (!candles || candles.length < 2) return null;
-      const w = 88; const ht = 24;
-      const v = candles.map((c) => c.close);
-      const min = Math.min(...v); const span = (Math.max(...v) - min) || 1;
-      const d = v.map((y, i) => (i ? 'L' : 'M') + (i / (v.length - 1) * w).toFixed(1) + ',' + (ht - (y - min) / span * ht).toFixed(1)).join('');
-      return h('svg', { width: w, height: ht, 'aria-hidden': true }, h('path', { d, fill: 'none', stroke: v[v.length - 1] >= (base ?? v[0]) ? 'var(--mkd-up)' : 'var(--mkd-dn)', strokeWidth: 1.4 }));
-    }
-
     function Chart(props) {
       const { candles } = props;
       const [hover, setHover] = useState(null);
