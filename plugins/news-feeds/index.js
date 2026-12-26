@@ -4,6 +4,7 @@ export const inject = ['tools', 'webServer', 'connection'];
 
 const ROUTE = '/plugin-api/news-feeds';
 const TTL_MS = 15 * 60 * 1000;
+const QUICK_MS = 1500;
 const CATEGORIES = ['tech', 'business', 'world', 'other'];
 
 const DEFAULT_FEEDS = [
@@ -111,7 +112,12 @@ export function apply(ctx) {
     let selected = all.filter((f) => f.enabled);
     if (input.feed) selected = all.filter((f) => f.id === input.feed || f.title === input.feed);
     if (input.category && input.category !== 'all') selected = selected.filter((f) => f.category === input.category);
-    const results = await Promise.all(selected.map((f) => loadFeed(f, !!input.refresh)));
+    // A panel asks for `quick`: it gets what is there after a moment, and `pending` while slower feeds are still loading.
+    const wait = (f) => new Promise((resolve) => {
+      const ms = input.refresh ? 4000 : (cache.get(f.id) || { items: [] }).items.length ? 0 : QUICK_MS;
+      setTimeout(() => resolve({ items: [], error: null, fetchedAt: 0, ...cache.get(f.id) }), ms).unref();
+    });
+    const results = await Promise.all(selected.map((f) => { const full = loadFeed(f, !!input.refresh); return input.quick ? Promise.race([full, wait(f)]) : full; }));
     let items = results.flatMap((r) => r.items);
     if (input.query) {
       const q = String(input.query).toLowerCase();
@@ -120,7 +126,7 @@ export function apply(ctx) {
     items.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
     const limit = Math.max(1, Math.min(Number(input.limit) || 60, 200));
     const status = selected.map((f, i) => ({ id: f.id, title: f.title, count: results[i].items.length, error: results[i].error, fetchedAt: new Date(results[i].fetchedAt).toISOString() }));
-    return { ok: true, items: items.slice(0, limit), total: items.length, feeds: status };
+    return { ok: true, items: items.slice(0, limit), total: items.length, feeds: status, pending: results.some((r) => r.pending) };
   }
 
   async function run(input) {

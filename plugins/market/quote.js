@@ -196,6 +196,19 @@ export function parseCoinLore(json) {
   return out;
 }
 
+/** One row of Bybit's perpetual tickers: live price, the price an hour ago and the funding rate (percent per interval). */
+export const bybitTickerUrl = (symbol) => 'https://api.bybit.com/v5/market/tickers?category=linear&symbol=' + encodeURIComponent(symbol) + 'USDT';
+export function parseBybitTicker(json, key) {
+  const r = json && json.result && Array.isArray(json.result.list) ? json.result.list[0] : null;
+  const price = r ? num(r.lastPrice) : null;
+  if (!price) return null;
+  const pct = num(r.price24hPcnt); const funding = num(r.fundingRate);
+  return {
+    key, symbol: cryptoSymbol(key), price, pct: pct === null ? null : round(pct * 100, 2), price1h: num(r.prevPrice1h),
+    funding: funding === null ? null : round(funding * 100, 4), nextFunding: num(r.nextFundingTime), openInterest: num(r.openInterestValue), source: 'bybit',
+  };
+}
+
 /** Bybit spot candles come newest first: [ms, open, high, low, close, volume, turnover]. Returned oldest first. */
 export function parseBybitKline(json) {
   const rows = json && json.result && Array.isArray(json.result.list) ? json.result.list : [];

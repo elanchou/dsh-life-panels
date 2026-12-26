@@ -13,3 +13,6 @@ plugins/personal-assistant/worker/.env
 *.session
 *.session-journal
 __pycache__/
+# Signed-in Chrome profile and chosen page of the Dot voice bridge
+plugins/personal-assistant/worker/dot-chrome/
+plugins/personal-assistant/worker/dot-url

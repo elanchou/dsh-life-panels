@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const call = makeCall('/plugin-api/agent-api');
 
     const zh = {
-      dateLocale: 'zh-CN', panel: 'Agent 接口', title: 'Agent 接口', eyebrow: 'Muse · Claude · ChatGPT · 脚本',
+      dateLocale: 'zh-CN', panel: 'Agent 接口', title: 'Agent 接口',
       intro: '让 DSH 之外的 Agent 读写这些面板：日历、笔记、稍后读、旅行、单词、专注、行情、新闻、播客、YouTube、电视。它们调用的是和面板同一套操作，数据就在这台电脑上，不需要经过 GitHub。',
       on: '开启接口', starting: '启动中…', offTitle: 'Agent 接口已关闭', offHint: '开启后只在本机 127.0.0.1 监听；要给云端 Agent 用，再打开下面的公网地址。',
       local: '本机地址', public: '公网地址', publicOn: '开启公网地址', publicHint: '通过 Cloudflare 临时隧道生成一个 https 地址，不需要账号。每次重启都会换一个新地址；电脑睡眠或关机时不可用。',
@@ -25,7 +25,7 @@ window.__ModuleLoader__.load({
       justNow: '刚刚', minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前',
     };
     const en = {
-      dateLocale: 'en-US', panel: 'Agent API', title: 'Agent API', eyebrow: 'Muse · Claude · ChatGPT · scripts',
+      dateLocale: 'en-US', panel: 'Agent API', title: 'Agent API',
       intro: 'Let agents outside DSH read and change these panels: calendar, notes, reading list, trips, vocabulary, focus, market, news, podcasts, YouTube and TV. They call the same operations as the panels, on the data on this computer, without going through GitHub.',
       on: 'Enable the API', starting: 'Starting…', offTitle: 'The Agent API is off', offHint: 'When on it listens on 127.0.0.1 only; turn on the public URL below for cloud agents.',
       local: 'Local URL', public: 'Public URL', publicOn: 'Public URL', publicHint: 'A Cloudflare quick tunnel gives an https URL without an account. The URL changes on every restart and is down while the computer sleeps.',
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'lp-root aa-root' },
         h('div', { className: 'lp-inner' },
           h('header', { className: 'lp-hero' },
-            h('div', null, h('span', { className: 'lp-eyebrow' }, t('eyebrow')), h('h1', { className: 'lp-title' }, t('title'))),
+            h('div', null, h('h1', { className: 'lp-title' }, t('title'))),
             api ? h('label', { className: 'aa-toggle' }, t('on'), h(Switch, { on, label: t('on'), disabled: busy, onChange: (v) => act({ action: v ? 'enable' : 'disable' }) })) : null),
           h(ErrorBar, { error, onRetry: load, retryLabel: t('retry'), onClose: () => setError(null) }),
           h('p', { className: 'lp-muted aa-p' }, t('intro')),
@@ -146,7 +146,6 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '.aa-root{--lp-amb-a:var(' + OK + ');--lp-amb-b:var(' + BRAND + ');--lp-amb-c:var(' + WARN + ')}',
       '.aa-p{margin:0 2px 12px;font-size:12.5px;line-height:19px}',
       '.aa-toggle{display:inline-flex;align-items:center;gap:10px;font-size:13px;cursor:pointer}',
       '.aa-switch{position:relative;flex:none;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:var(' + IDLE + ');cursor:pointer;transition:background .15s}',

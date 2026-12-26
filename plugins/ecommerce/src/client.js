@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '.ec-root{--lp-amb-a:var(' + BRAND + ');--lp-amb-b:var(' + WARN + ');--lp-amb-c:var(' + OK + ');display:flex;flex-direction:column;overflow:hidden}',
+      '.ec-root{display:flex;flex-direction:column;overflow:hidden}',
       '.ec-head{flex:none;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 24px 10px}',
       '.ec-h1{margin:0;font-size:20px;line-height:28px;font-weight:650}.ec-spacer{flex:1}',
       '.ec-err,.ec-pad{padding:0 24px 10px}',

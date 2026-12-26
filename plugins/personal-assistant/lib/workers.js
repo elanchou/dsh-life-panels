@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { createService, runOnce } from './supervisor.js';
 import { WORKER_DIR, WORKER_SRC, migrateLegacy } from './paths.js';
 
-const WORKER_FILES = ['agent.js', 'package.json', 'telegram_gateway.py', 'requirements.txt'];
+const WORKER_FILES = ['agent.js', 'package.json', 'telegram_gateway.py', 'requirements.txt', 'dot_voice.py', 'dot_audio.js'];
 
 /** Workers run from the data directory so installing or upgrading the package never touches their venv, node_modules or login. */
 function syncWorkerFiles() {
@@ -126,6 +126,11 @@ export function createWorkers(ctx, getConfig) {
         status('installing gateway dependencies');
         const pip = await runOnce(venvPython, ['-m', 'pip', 'install', '-q', '-r', 'requirements.txt'], { cwd: WORKER_DIR, env }, log);
         if (pip !== 0) return { ok: false, reason: 'pip install failed; see logs' };
+      }
+      if (config.incomingVoice === 'dot' && !await exec(venvPython, ['-c', 'import playwright; print("ready")'])) {
+        status('installing Dot browser dependency');
+        const code = await runOnce(venvPython, ['-m', 'pip', 'install', 'playwright>=1.55,<2'], { cwd: WORKER_DIR, env }, log);
+        if (code !== 0) return { ok: false, reason: 'could not install the Dot browser dependency' };
       }
       const session = join(WORKER_DIR, `${config.telegramSession}.session`);
       if (!existsSync(session)) {

@@ -8,6 +8,7 @@
       const [note, setNote] = useState(item.note || '');
       const [busy, setBusy] = useState(false);
       const [saved, setSaved] = useState(false);
+      const [edit, setEdit] = useState(false);
       useEffect(() => {
         let live = true; setHist(null);
         call({ action: 'history', id: item.key, days }).then((r) => { if (live) setHist(r.candles || []); }).catch(() => { if (live) setHist(false); });
@@ -17,82 +18,71 @@
       const save = async (e) => {
         e.preventDefault();
         setBusy(true);
-        try { await call({ action: 'update', id: item.key, shares: shares.trim(), cost: cost.trim(), note }); setSaved(true); setTimeout(() => setSaved(false), 1500); onSaved(); }
+        try { await call({ action: 'update', id: item.key, shares: shares.trim(), cost: cost.trim(), note }); setSaved(true); setTimeout(() => { setSaved(false); setEdit(false); }, 900); onSaved(); }
         catch (err) { onError(t('saveFailed', { error: err.message })); } finally { setBusy(false); }
       };
       const facts = !q ? [] : q.kind === 'crypto'
         ? [[t('rank'), '#' + (q.rank || '—')], [t('cap'), '$' + compact(q.cap)], [t('volume'), '$' + compact(q.volume)], [t('h1'), pctText(q.pct1h)], [t('h24'), pctText(q.pct)], [t('d7'), pctText(q.pct7d)]]
         : [[t('prev'), fmt(q.prev, priceDigits(q.prev))], [t('open'), fmt(q.open, priceDigits(q.open))], [t('hi'), fmt(q.high, priceDigits(q.high))], [t('lo'), fmt(q.low, priceDigits(q.low))]];
       const pos = item.position;
-      return h('section', { className: 'mkd-panel' },
-        h('div', { className: 'mkd-ph' },
-          h('div', null, h('div', { className: 'mkd-big' }, nameOf(t, item)), h('div', { className: 'mkd-mu' }, (q ? q.code : item.key) + (q && q.currency ? ' · ' + q.currency : ''))),
-          h('div', { className: 'mkd-r' },
-            h('div', { className: 'mkd-big mkd-num' }, fmtPrice(q)),
-            q ? h('div', { className: 'mkd-num ' + tone(q.pct) }, sign(q.change) + fmt(q.change, q.kind === 'fx' ? 4 : priceDigits(q.price)) + '  (' + pctText(q.pct) + ')') : null)),
-        h('div', { className: 'mkd-seg', role: 'group' }, [20, 60, 120, 250].map((n) => h('button', { key: n, type: 'button', 'aria-pressed': days === n, onClick: () => setDays(n) }, n + 'd'))),
-        hist === null ? h('div', { className: 'mkd-err' }, '…') : hist === false ? h('div', { className: 'mkd-err' }, t('histFail')) : hist.length < 2 ? h('div', { className: 'mkd-err' }, t('histNone')) : h(Chart, { candles: hist }),
-        facts.length ? h('div', { className: 'mkd-stats mkd-num' }, facts.map(([k, v]) => h('div', { key: k }, h('span', null, k), v))) : null,
-        watched
-          ? h('form', { className: 'mkd-pos', onSubmit: save },
-            h('b', null, t('position')),
-            h('div', { className: 'mkd-pos-row' },
-              h('label', null, t('shares'), h('input', { className: 'mkd-in', inputMode: 'decimal', value: shares, onChange: (e) => setShares(e.target.value), placeholder: '0' })),
-              h('label', null, t('cost') + (q && q.currency ? ' (' + q.currency + ')' : ''), h('input', { className: 'mkd-in', inputMode: 'decimal', value: cost, onChange: (e) => setCost(e.target.value), placeholder: '0.00' }))),
-            pos ? h('div', { className: 'mkd-pnl mkd-num ' + tone(pos.profit) }, h('span', null, t('value') + ' ' + money(pos.value, pos.currency)), h('span', null, t('profit') + ' ' + sign(pos.profit) + money(pos.profit, pos.currency) + ' (' + pctText(pos.pct) + ')')) : null,
-            h('label', null, t('note'), h('input', { className: 'mkd-in', value: note, onChange: (e) => setNote(e.target.value), maxLength: 200 })),
-            h('div', { className: 'mkd-pos-act' },
-              h('button', { className: 'mkd-btn', type: 'submit', disabled: busy }, saved ? t('saved') : t('save')),
-              h('button', { className: 'mkd-btn', type: 'button', onClick: () => onRemove(item) }, t('remove'))))
-          : h('div', { className: 'mkd-pos-act', style: { marginTop: 12 } }, h('button', { className: 'mkd-btn', type: 'button', onClick: () => onAdd(item.key) }, t('add'))));
+      return h('section', { className: 'mkd-detail' },
+        h('header', { className: 'mkd-dh' },
+          h('div', null, h('h2', { className: 'mkd-name' }, nameOf(t, item), h('span', { className: 'mkd-mu' }, q ? q.code : '')),
+            h('div', { className: 'mkd-price mkd-num' }, fmtPrice(q), q && q.currency ? h('small', null, q.currency) : null, q ? h('span', { className: tone(q.pct) }, pctText(q.pct)) : null)),
+          h('div', { className: 'lp-head-x' },
+            watched ? h('button', { type: 'button', className: 'lp-ghost', 'aria-expanded': edit, onClick: () => setEdit(!edit) }, t(pos ? 'position' : 'addPosition')) : null,
+            h('button', { type: 'button', className: watched ? 'lp-ghost' : 'lp-primary', onClick: () => (watched ? onRemove(item) : onAdd(item.key)) }, t(watched ? 'remove' : 'add')))),
+        pos ? h('div', { className: 'mkd-pnl mkd-num' }, h('span', null, t('value') + ' ' + money(pos.value, pos.currency)), h('b', { className: tone(pos.profit) }, sign(pos.profit) + money(pos.profit, pos.currency) + '  ' + pctText(pos.pct)), item.note ? h('span', null, item.note) : null) : null,
+        edit && watched ? h('form', { className: 'mkd-pos', onSubmit: save },
+          h('label', null, t('shares'), h('input', { className: 'lp-input', inputMode: 'decimal', value: shares, onChange: (e) => setShares(e.target.value), placeholder: '0' })),
+          h('label', null, t('cost') + (q && q.currency ? ' (' + q.currency + ')' : ''), h('input', { className: 'lp-input', inputMode: 'decimal', value: cost, onChange: (e) => setCost(e.target.value), placeholder: '0.00' })),
+          h('label', null, t('note'), h('input', { className: 'lp-input', value: note, onChange: (e) => setNote(e.target.value), maxLength: 200 })),
+          h('button', { className: 'lp-primary', type: 'submit', disabled: busy }, saved ? t('saved') : t('save'))) : null,
+        hist === null ? h('div', { className: 'lp-skel mkd-chart' }) : hist === false || hist.length < 2 ? h('div', { className: 'mkd-err mkd-chart' }, t(hist === false ? 'histFail' : 'histNone')) : h(Chart, { candles: hist }),
+        h('div', { className: 'mkd-under' },
+          h(Tabs, { value: days, onChange: setDays, items: [[20, 'd20'], [60, 'd60'], [120, 'd120'], [250, 'd250']].map(([n, k]) => ({ id: n, label: t(k) })) }),
+          h('dl', { className: 'mkd-stats mkd-num' }, facts.map(([k, v]) => h('div', { key: k }, h('dt', null, k), h('dd', null, v))))));
     }
 
     function QuoteRows(props) {
-      const { t, rows, selected, select, extra } = props;
-      return h('table', { className: 'mkd-tbl' },
-        h('thead', null, h('tr', null, h('th', null, t('symbol')), h('th', { className: 'mkd-r' }, t('last')), h('th', { className: 'mkd-r' }, t('change')), extra ? h('th', { className: 'mkd-r' }, extra.head) : null)),
-        h('tbody', null, rows.map((it) => {
-          const q = it.quote;
-          return h('tr', { key: it.key, tabIndex: 0, 'aria-selected': it.key === selected, onClick: () => select(it.key), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(it.key); } } },
-            h('td', null, h('b', null, nameOf(t, it)), h('span', { className: 'mkd-nm' }, (q ? q.code : it.key) + (it.note ? ' · ' + it.note : ''))),
-            h('td', { className: 'mkd-r mkd-num' }, q ? fmtPrice(q) : t('noData')),
-            h('td', { className: 'mkd-r mkd-num ' + (q ? tone(q.pct) : '') }, q ? pctText(q.pct) : ''),
-            extra ? h('td', { className: 'mkd-r mkd-num ' + (extra.tone ? extra.tone(it) : '') }, extra.cell(it)) : null);
-        })));
+      const { t, rows, selected, select } = props;
+      return h('ul', { className: 'mkd-rows' }, rows.map((it) => {
+        const q = it.quote;
+        const sub = it.position ? sign(it.position.profit) + money(it.position.profit, it.position.currency) : q ? q.code : it.key;
+        return h('li', { key: it.key }, h('button', { type: 'button', className: 'mkd-row', 'aria-pressed': it.key === selected, onClick: () => select(it.key) },
+          h('span', { className: 'mkd-row-t' }, h('span', null, nameOf(t, it)), h('em', { className: it.position ? tone(it.position.profit) : '' }, sub)),
+          h('span', { className: 'mkd-row-p mkd-num' }, h('span', null, q ? fmtPrice(q) : t('noData')), h('b', { className: q ? tone(q.pct) : '' }, q ? pctText(q.pct) : ''))));
+      }));
     }
 
-    function Watch(props) {
-      const { t, items, selected, select, onAdd } = props;
+    /** Find a stock, coin or index: open it, or add it to the watchlist. */
+    function Finder(props) {
+      const { t, onAdd, onOpen } = props;
       const [text, setText] = useState('');
       const [busy, setBusy] = useState(false);
       const [hits, setHits] = useState(null);
       const [error, setError] = useState('');
-      const submit = async (e) => {
-        e.preventDefault();
-        const v = text.trim();
-        if (!v || busy) return;
-        setBusy(true); setError('');
-        try { setHits((await call({ action: 'search', query: v })).results); } catch (err) { setError(t('loadFailed', { error: err.message })); } finally { setBusy(false); }
-      };
-      const add = async (key) => {
+      const seq = useRef(0);
+      useEffect(() => {
+        const v = text.trim(); const mine = ++seq.current;
+        if (!v) { setHits(null); setBusy(false); return undefined; }
         setBusy(true);
-        const failure = await onAdd(key);
-        setBusy(false);
-        if (failure) setError(failure); else { setHits(null); setText(''); }
-      };
-      return h('section', { className: 'mkd-panel' },
-        h('div', { className: 'mkd-ph' }, h('b', null, t('watchlist')),
-          h('form', { className: 'mkd-form', onSubmit: submit },
-            h('input', { className: 'mkd-in', value: text, placeholder: t('addPlaceholder'), 'aria-label': t('addPlaceholder'), onChange: (e) => { setText(e.target.value); setError(''); }, autoComplete: 'off', spellCheck: false }),
-            h('button', { className: 'mkd-btn', type: 'submit', disabled: busy }, t('search')))),
-        error ? h('div', { className: 'mkd-addErr', role: 'alert' }, error) : null,
+        const id = setTimeout(async () => {
+          try { const r = await call({ action: 'search', query: v }); if (mine === seq.current) { setHits(r.results); setError(''); } }
+          catch (err) { if (mine === seq.current) setError(t('loadFailed', { error: err.message })); }
+          finally { if (mine === seq.current) setBusy(false); }
+        }, 300);
+        return () => clearTimeout(id);
+      }, [text]);
+      const add = async (key) => { setBusy(true); const failure = await onAdd(key); setBusy(false); if (failure) setError(failure); else setText(''); };
+      return h('div', { className: 'mkd-find' },
+        h('label', { className: 'lp-field' }, h(Icon, { name: busy ? 'refresh' : 'search', size: 15, className: busy ? 'lp-spin' : undefined }),
+          h('input', { value: text, placeholder: t('addPlaceholder'), 'aria-label': t('addPlaceholder'), onChange: (e) => { setText(e.target.value); setError(''); }, onKeyDown: (e) => { if (e.key === 'Escape') setText(''); }, autoComplete: 'off', spellCheck: false })),
+        error ? h('p', { className: 'mkd-addErr', role: 'alert' }, error) : null,
         hits ? h('ul', { className: 'mkd-hits' },
           !hits.length ? h('li', { className: 'mkd-mu' }, t('noResults')) : hits.map((r) => h('li', { key: r.key },
-            h('span', null, h('b', null, nameOf(t, r)), h('span', { className: 'mkd-nm' }, r.code)),
-            r.watched ? h('span', { className: 'mkd-mu' }, t('watching')) : h('button', { className: 'mkd-btn', type: 'button', disabled: busy, onClick: () => add(r.key) }, t('add'))))) : null,
-        items.length
-          ? h(QuoteRows, { t, rows: items, selected, select, extra: { head: t('profit'), cell: (it) => (it.position ? sign(it.position.profit) + money(it.position.profit, it.position.currency) : ''), tone: (it) => (it.position ? tone(it.position.profit) : '') } })
-          : h('div', { className: 'mkd-err' }, t('empty')));
+            h('span', null, nameOf(t, r), h('span', { className: 'mkd-mu' }, ' ' + r.code)),
+            r.watched ? h('button', { className: 'lp-ghost', type: 'button', onClick: () => { onOpen(r.key); setText(''); } }, t('view')) : h('button', { className: 'lp-ghost', type: 'button', disabled: busy, onClick: () => add(r.key) }, t('add'))))) : null);
     }
 
     function ago(t, at) {
@@ -115,15 +105,14 @@
         return () => { live = false; clearInterval(id); };
       }, [mode, mode === 'symbol' ? selected : '']);
       const modes = [['market', 'n_all'], ['symbol', 'n_sel'], ['watchlist', 'n_watch'], ['crypto', 'n_crypto']];
-      return h('section', { className: 'mkd-panel' },
-        h('div', { className: 'mkd-ph' }, h('b', null, t('news')),
-          h('div', { className: 'mkd-seg', role: 'group' }, modes.map(([m, k]) => h('button', { key: m, type: 'button', 'aria-pressed': mode === m, onClick: () => setMode(m) }, t(k))))),
+      return h('section', { className: 'mkd-newsbox' },
+        h('div', { className: 'lp-h2' }, t('news'), h(Tabs, { value: mode, onChange: setMode, items: modes.map(([id, k]) => ({ id, label: t(k) })) })),
         items
           ? h('ul', { className: 'mkd-news' }, items.length ? items.map((n) => h('li', { key: n.link },
             h('a', { href: n.link, target: '_blank', rel: 'noopener noreferrer' }, n.title),
-            h('div', { className: 'mkd-meta' }, n.symbol ? h('span', { className: 'mkd-tag' }, n.symbol) : null, n.source, n.time ? ' · ' + ago(t, n.time) : '')))
+            h('div', { className: 'mkd-meta' }, n.symbol ? h('b', null, n.symbol) : null, h('span', null, n.source), n.time ? h('span', null, ago(t, n.time)) : null)))
             : h('li', { className: 'mkd-mu' }, t('noNews')))
-          : h('div', { className: 'mkd-err' }, failed ? t('newsFail') : '…'));
+          : failed ? h('p', { className: 'mkd-mu' }, t('newsFail')) : h('div', null, [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'lp-skel', style: { height: 18, margin: '14px 0', width: 90 - i * 9 + '%' } }))));
     }
 
     function GlobeHero(props) {
@@ -134,7 +123,6 @@
       const [failed, setFailed] = useState(false);
       const ranked = exchanges.filter((e) => e.quote && e.quote.pct !== null).slice().sort((a, b) => b.quote.pct - a.quote.pct);
       const upCount = ranked.filter((e) => e.quote.pct >= 0).length;
-      const maxAbs = Math.max(0.5, ...ranked.map((e) => Math.abs(e.quote.pct)));
       const markers = (list) => list.map((e) => ({ symbol: e.id, lat: e.lat, lon: e.lon, name: isZh(t) ? e.cityZh : e.city, pct: e.quote && e.quote.pct !== null ? e.quote.pct : null }));
       useEffect(() => {
         let dead = false; let g = null;
@@ -148,9 +136,8 @@
         return () => { dead = true; api.current = null; if (g) g.dispose(); };
       }, []);
       useEffect(() => { if (api.current) api.current.setData(markers(exchanges), selectedEx || ''); }, [exchanges, selectedEx, t]);
-      if (failed) return h('div', { className: 'mkd-note' }, t('noWebgl'));
-      return h('div', { className: 'mkd-hero' },
-        h('div', { className: 'mkd-hero-globe', ref }),
+      return h('div', { className: 'mkd-hero' + (failed ? ' is-flat' : '') },
+        failed ? h('p', { className: 'mkd-mu mkd-hero-globe mkd-noglobe' }, t('noWebgl')) : h('div', { className: 'mkd-hero-globe', ref }),
         h('div', { className: 'mkd-side' },
           h('div', { className: 'mkd-side-h' },
             h('b', null, t('listTitle')),
@@ -160,13 +147,11 @@
             h('div', { className: 'mkd-split-l' },
               h('span', { className: 'mkd-up' }, t('advancing') + ' ' + upCount),
               h('span', { className: 'mkd-dn' }, t('declining') + ' ' + (ranked.length - upCount)))),
-          h('div', { className: 'mkd-side-rows' }, ranked.map((e, i) => {
+          h('div', { className: 'mkd-side-rows' }, ranked.map((e) => {
             const dir = e.quote.pct >= 0 ? 'mkd-up' : 'mkd-dn';
-            return h('button', { key: e.id, type: 'button', className: 'mkd-row', 'aria-pressed': e.id === selectedEx, onClick: () => pick.current(e.id) },
-              h('span', { className: 'mkd-row-n' }, i + 1),
-              h('div', { className: 'mkd-row-t' }, h('span', null, isZh(t) ? e.cityZh : e.city), h('em', null, fmtPrice(e.quote) + ' · ' + t('state_' + e.state))),
-              h('span', { className: 'mkd-pill ' + dir }, pctText(e.quote.pct)),
-              h('div', { className: 'mkd-row-bar ' + dir }, h('i', { style: { width: Math.max(4, Math.abs(e.quote.pct) / maxAbs * 100) + '%' } })));
+            return h('button', { key: e.id, type: 'button', className: 'mkd-ex', 'aria-pressed': e.id === selectedEx, onClick: () => pick.current(e.id) },
+              h('div', { className: 'mkd-row-t' }, h('span', null, isZh(t) ? e.cityZh : e.city), h('em', null, fmtPrice(e.quote) + '  ' + t('state_' + e.state))),
+              h('b', { className: 'mkd-num ' + dir }, pctText(e.quote.pct)));
           }))),
-        h('div', { className: 'mkd-hero-hint' }, t('globeHint')));
+        failed ? null : h('div', { className: 'mkd-hero-hint' }, t('globeHint')));
     }

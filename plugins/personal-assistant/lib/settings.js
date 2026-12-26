@@ -5,7 +5,7 @@ import { SETTINGS_FILE } from './paths.js';
 
 /** Keys whose change needs the voice agent / gateway to restart because they reach the workers as environment. */
 const WORKER_KEYS = new Set([
-  'assistantName', 'language', 'extraInstructions', 'sttModel', 'llmModel', 'ttsModel', 'ttsVoice', 'agentName',
+  'assistantName', 'language', 'extraInstructions', 'sttModel', 'llmModel', 'ttsModel', 'ttsVoice', 'agentName', 'incomingVoice',
   'telegramSession', 'nodePath', 'npmPath', 'pythonPath', 'autoStart',
   'livekitUrlEnv', 'livekitApiKeyEnv', 'livekitApiSecretEnv', 'bridgeTokenEnv', 'telegramApiIdEnv', 'telegramApiHashEnv',
 ]);

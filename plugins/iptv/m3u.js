@@ -4,6 +4,25 @@ import { createHash } from 'node:crypto';
 
 export const channelId = (url) => createHash('sha1').update(String(url)).digest('hex').slice(0, 12);
 
+/** What two entries for the same station share: the tvg-id without its feed suffix, and the name without its notes. */
+export const stationId = (tvgId) => String(tvgId || '').split('@')[0].trim().toLowerCase();
+export const stationName = (name) => String(name || '').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）/g, '').replace(/\b(?:uhd|fhd|hd|sd|4k|\d{3,4}[pi])\b/g, '').replace(/[^\p{L}\p{N}+]/gu, '');
+
+/** Other sources of the same station, best first: same id before same name. The URL that failed is left out. */
+export function otherSources(channel, pool) {
+  const id = stationId(channel.tvgId); const name = stationName(channel.name);
+  const seen = new Set([channel.url]);
+  const byId = []; const byName = [];
+  for (const c of pool) {
+    if (seen.has(c.url)) continue;
+    if (id && stationId(c.tvgId) === id) byId.push(c);
+    else if (name.length > 1 && stationName(c.name) === name && (!id || !c.tvgId)) byName.push(c);
+    else continue;
+    seen.add(c.url);
+  }
+  return [...byId, ...byName];
+}
+
 /** key="value" attributes of an #EXTINF line. */
 function attributes(line) {
   const out = {};

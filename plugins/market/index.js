@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import https from 'node:https';
 import {
   CATALOG, INDEX_KEYS, MACRO_KEYS, HEADLINE, EXCHANGES, catalogEntry, exchangeState,
-  emUrl, parseEastmoney, emKlineUrl, parseEmKline, COINLORE_URL, parseCoinLore, cryptoSymbol, bybitKlineUrl, parseBybitKline,
+  emUrl, parseEastmoney, emKlineUrl, parseEmKline, COINLORE_URL, parseCoinLore, cryptoSymbol, bybitKlineUrl, parseBybitKline, bybitTickerUrl, parseBybitTicker,
   parseQuotes, parseHint, hintKey, parseKline, klineKey, yahooSymbol, yahooUrl, parseYahooQuote, parseYahooKline,
   NEWS_FEEDS, newsFeedUrl, newsTicker, parseRss,
 } from './quote.js';
@@ -15,6 +15,8 @@ const TTL = 8 * 1000;          // stocks, indices, commodities, FX
 const YAHOO_TTL = 60 * 1000;   // indices, commodities and FX when they come from Yahoo (one request per instrument)
 const CRYPTO_TTL = 40 * 1000;  // CoinLore asks for gentle polling
 const SEARCH_COINS_TTL = 10 * 60 * 1000;
+const TICKER_TTL = 5 * 1000;
+const MAX_TICKER = 20;
 const MAX_WATCH = 100;
 // Keys the watchlist accepts: global instruments from the catalog, coins, Hong Kong and US stocks.
 const KEY_RE = /^x:\d+\.[A-Z0-9]+$|^c:[A-Z0-9]{1,12}$|^hk\d{5}$|^us[A-Z][A-Z0-9.-]{0,9}$/;
@@ -267,6 +269,36 @@ export function apply(ctx) {
     return { ok: true, key, name: q.nameEn || q.name, quote: q, candles };
   }
 
+  /* ---- ticker: a light price list for the overview, the TV overlay and the price alerts ---- */
+  const tickers = new Map(); // key -> { at, item }
+  async function ticker(data, input) {
+    const own = data.watchlist.map((w) => w.key).filter((k) => k.startsWith('c:'));
+    const asked = Array.isArray(input.keys) ? input.keys.map(String) : ['c:BTC', 'c:ETH', ...own];
+    const keys = [...new Set(asked)].filter((k) => KEY_RE.test(k)).slice(0, MAX_TICKER);
+    const got = new Map();
+    await Promise.all(keys.filter((k) => k.startsWith('c:')).map(async (k) => {
+      const hit = tickers.get(k);
+      if (hit && Date.now() - hit.at < TICKER_TTL) { got.set(k, hit.item); return; }
+      try {
+        const item = parseBybitTicker(await getJson(bybitTickerUrl(cryptoSymbol(k)), { timeoutMs: 6000 }), k);
+        if (item) { tickers.set(k, { at: Date.now(), item }); got.set(k, item); }
+      } catch { /* CoinLore below */ }
+    }));
+    // Stocks, and coins Bybit does not list. A source that is down leaves its keys out: an old price must not set off an alert.
+    const rest = keys.filter((k) => !got.has(k));
+    if (rest.length) {
+      const { map, errors } = await quotes(rest);
+      const down = (k) => (k.startsWith('c:') ? errors.crypto : k.startsWith('x:') ? errors.indices : errors.stocks);
+      for (const k of rest) {
+        const q = map.get(k);
+        if (!q || !(q.price > 0) || down(k)) continue;
+        const p1 = Number.isFinite(q.pct1h) && q.pct1h > -100 ? q.price / (1 + q.pct1h / 100) : null;
+        got.set(k, { key: k, symbol: q.code || k, price: q.price, pct: q.pct, price1h: p1, funding: null, nextFunding: null, openInterest: null, source: k.startsWith('c:') ? 'coinlore' : 'quote' });
+      }
+    }
+    return { ok: true, items: keys.filter((k) => got.has(k)).map((k) => got.get(k)), at: new Date().toISOString() };
+  }
+
   /* ---- news ---- */
   const newsCache = new Map(); // url -> { at, items }
   async function feed(url, symbol) {
@@ -334,6 +366,7 @@ export function apply(ctx) {
       await store.save();
       return { ok: true };
     }
+    if (action === 'ticker') return ticker(data, input);
     if (action === 'news') return news(data, input);
     if (action === 'history') {
       const key = String(input.id || input.key || '').trim();
@@ -372,7 +405,8 @@ export function apply(ctx) {
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['quotes', 'search', 'add', 'remove', 'update', 'history', 'news'], description: 'Operation to perform.' },
+        action: { type: 'string', enum: ['quotes', 'ticker', 'search', 'add', 'remove', 'update', 'history', 'news'], description: 'Operation to perform. ticker: live crypto prices with 24h change, funding rate and open interest (BTC, ETH and watched coins, or keys).' },
+        keys: { type: 'array', items: { type: 'string' }, description: 'ticker: keys such as c:SOL or usNVDA, up to 20.' },
         query: { type: 'string', description: 'search: ticker, company, coin or market name.' },
         symbol: { type: 'string', description: 'add: a key (c:BTC, usAAPL, hk00700, x:100.N225) or a name or ticker to look up.' },
         id: { type: 'string', description: 'remove/update/history: key of the symbol.' },

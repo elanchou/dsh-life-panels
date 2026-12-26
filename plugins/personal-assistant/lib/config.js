@@ -4,6 +4,7 @@ export const DEFAULTS = {
   allowedCallers: [],
   callbackUser: '',
   assistantName: 'Lucy',
+  incomingVoice: 'lucy',
   language: 'zh',
   extraInstructions: '',
   agentName: 'dsh-voice',
@@ -48,6 +49,7 @@ export function normalizeConfig(raw = {}) {
     if (typeof DEFAULTS[key] === 'string') out[key] = text(c[key], DEFAULTS[key]);
   }
   out.autoStart = bool(c.autoStart, DEFAULTS.autoStart);
+  out.incomingVoice = c.incomingVoice === 'dot' ? 'dot' : 'lucy';
   out.allowedCallers = (Array.isArray(c.allowedCallers) ? c.allowedCallers : [])
     .map((id) => String(id).trim()).filter((id) => /^\d{3,20}$/.test(id));
   out.language = c.language === 'en' ? 'en' : 'zh';
@@ -101,6 +103,7 @@ export async function buildSchema() {
     allowedCallers: Schema.array(Schema.string()).default([]).description('Telegram numeric user ids allowed to call, and to be called. Empty rejects every call.'),
     callbackUser: str('callbackUser', 'User id the assistant phones. Empty uses the first allowed caller.'),
     assistantName: str('assistantName', 'Name the assistant uses for herself.'),
+    incomingVoice: Schema.union(['lucy', 'dot']).default('lucy').description('Voice for incoming Telegram calls from the configured callback user.'),
     language: Schema.union(['zh', 'en']).default('zh').description('Language of the conversation (zh or en).'),
     extraInstructions: str('extraInstructions', 'Extra persona or rules appended to the assistant prompt.'),
     autoStart: Schema.boolean().default(true).description('Start the voice agent and Telegram gateway with the plugin.'),
