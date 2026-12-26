@@ -1,6 +1,6 @@
 {
   "name": "@local/livekit-telegram-voice",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -15,11 +15,12 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "worker/agent.js",
-    "worker/package.json",
     "worker/telegram_gateway.py",
     "worker/dot_voice.py",
     "worker/dot_audio.js",
+    "worker/muse_voice.py",
+    "worker/muse_teach.js",
+    "worker/page_voice.py",
     "worker/requirements.txt",
     "worker/.env.example",
     "README.md",
@@ -35,12 +36,11 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-workspace"
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
   },
-  "description": "Personal voice assistant for DSH: call it on Telegram, or let it call you. Built on LiveKit.",
+  "description": "Connects Telegram voice calls to Muse or ChatGPT Dot on the web, through a background Chrome.",
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/schemastery": "~3.18.5"
@@ -54,7 +54,7 @@
     "@deepseek-ai/schemastery": "~3.18.5"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
@@ -66,7 +66,6 @@
   },
   "keywords": [
     "dsh",
-    "livekit",
     "telegram",
     "voice",
     "assistant"

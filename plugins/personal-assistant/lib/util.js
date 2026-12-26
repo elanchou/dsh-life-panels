@@ -51,14 +51,3 @@ export function maskPhone(value) {
   const digits = normalizePhone(value);
   return digits.length <= 4 ? '****' : `***${digits.slice(-4)}`;
 }
-
-export function textOfMessage(message) {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
-    .map((part) => part.text)
-    .join('')
-    .trim();
-}

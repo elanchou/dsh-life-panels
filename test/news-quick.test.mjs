@@ -1,5 +1,5 @@
 // A slow feed must not hold back the news that is already there.
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,10 @@ import { join } from 'node:path';
 import { miniReact, loadClient, text } from './helpers/mini-react.mjs';
 
 const rss = (title) => '<rss><channel><item><title>' + title + '</title><link>https://x.test/' + title + '</link><pubDate>' + new Date().toUTCString() + '</pubDate></item></channel></rss>';
+
+// The feed timers are unref'd, so nothing else would keep this process alive while a test waits for them.
+let awake; const [hold, letGo] = [globalThis.setInterval, globalThis.clearInterval];
+before(() => { awake = hold(() => {}, 1000); }); after(() => letGo(awake));
 
 test('a quick request answers with the fast feeds and says the slow one is still loading', async () => {
   const home = mkdtempSync(join(tmpdir(), 'news-')); const before = [process.env.DSH_HOME, globalThis.fetch];

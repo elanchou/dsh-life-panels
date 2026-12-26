@@ -4,6 +4,7 @@ import { classify } from './capture.js';
 import { describeAlert } from './alerts.js';
 import { createWatcher } from './watch.js';
 import { announce } from './notify.js';
+import { composeBrief, SLOTS } from './briefing.js';
 
 export const inject = ['tools', 'webServer', 'connection'];
 
@@ -31,6 +32,7 @@ export function apply(ctx) {
     watchKeys: async () => (JSON.parse(await fs.readFile(dataFile('market'), 'utf8')).watchlist || []).map((w) => w.key),
     reminders: async () => (lanRegistry().runs.has('calendar-reminders') ? (await panel('calendar-reminders', { action: 'list', scope: 'open' })).items : []),
     notify: announce,
+    brief: collectBrief,
   });
   /** Run another panel's operation in this process; throws when it is missing or refuses. */
   async function panel(id, input) {
@@ -39,6 +41,16 @@ export function apply(ctx) {
     const r = await entry.run(input, undefined);
     if (!r || r.ok === false) throw new Error((r && r.error) || id + ' failed');
     return r;
+  }
+  /** What a briefing is made of; panels that are missing or switched off in ElansStack are left out. A calendar that fails throws, so the watcher tries again instead of calling the day empty. */
+  async function collectBrief(slot, now) {
+    const off = new Set((await store.load()).disabled || []);
+    const ask = (id, input) => (off.has(id) || !lanRegistry().runs.has(id) ? null : panel(id, input));
+    const [cal, trips, wx] = await Promise.all([
+      ask('calendar-reminders', { action: 'list', scope: 'open' }), Promise.resolve(ask('travel-planner', { action: 'list_trips' })).catch(() => null),
+      off.has('card:weather') ? null : run({ action: 'weather' }).catch(() => null),
+    ]);
+    return composeBrief(slot, { items: cal ? cal.items : null, trips: (trips && trips.trips) || [], weather: wx, now });
   }
   ctx.effect(() => {
     const timer = setInterval(() => { watcher.tick().catch((e) => console.warn('elans-stack watch:', errorText(e))); }, WATCH_MS);
@@ -118,6 +130,8 @@ export function apply(ctx) {
     const action = input.action || 'weather';
     if (action === 'capture') return capture(input);
     if (action === 'watch') return { ok: true, ...(await watcher.view()) };
+    if (action === 'set_briefing') return watcher.setBriefing(input);
+    if (action === 'briefing_now') return SLOTS.includes(input.slot) ? watcher.briefNow(input.slot) : { ok: false, error: 'slot must be morning or evening' };
     if (action === 'alert_add') return addAlert(input);
     if (action === 'alert_remove') return watcher.remove(String(input.id || ''));
     if (action === 'weather') {
@@ -164,6 +178,22 @@ export function apply(ctx) {
       additionalProperties: false,
     },
   }, (input) => capture(input), 'elans-stack');
+  registerTool(ctx, {
+    name: 'daily_briefing',
+    description: 'The daily briefing: a system notification in the morning with today\'s reminders, overdue items, trip and weather, and one in the evening with what is still open and what comes tomorrow. Actions: get, set (morning and/or evening as { on, time HH:mm }, and call), now (slot: give one right away). Set call=true only when the user asked to be phoned with it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['get', 'set', 'now'], description: 'Operation to perform.' },
+        morning: { type: 'object', properties: { on: { type: 'boolean' }, time: { type: 'string' } }, additionalProperties: false, description: 'set: the morning briefing.' },
+        evening: { type: 'object', properties: { on: { type: 'boolean' }, time: { type: 'string' } }, additionalProperties: false, description: 'set: the evening briefing.' },
+        call: { type: 'boolean', description: 'set: also phone the user and read it out.' },
+        slot: { type: 'string', enum: SLOTS, description: 'now: which briefing to give.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  }, async (input) => (input.action === 'set' ? watcher.setBriefing(input) : input.action === 'now' ? run({ action: 'briefing_now', slot: input.slot }) : { ok: true, briefing: (await watcher.view()).briefing }), 'elans-stack');
   registerTool(ctx, {
     name: 'price_alerts',
     description: 'Price alerts for coins and stocks, checked every 20 seconds while DSH runs; a hit shows a system notification and appears over the TV. Actions: list, add (symbol, op, value, optional call), remove (id). op: below or above a price, reach (either side), or move (percent change within one hour). Set call=true only when the user asked to be phoned.',

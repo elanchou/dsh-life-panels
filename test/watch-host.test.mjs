@@ -132,7 +132,7 @@ test('announce shows a notification, phones only when asked, and says why a call
   const calls = [];
   assert.deepEqual(await announce({ kind: 'alert', title: 'BTC 跌破 45,000', body: '现价 44,900' }, { show }), {});
   assert.deepEqual(shown, [['📈 BTC 跌破 45,000', '现价 44,900']]);
-  assert.match((await announce({ kind: 'reminder', title: '开盘', call: true }, { show })).error, /个人助理/);
+  assert.match((await announce({ kind: 'reminder', title: '开盘', call: true }, { show })).error, /语音通话插件/);
   globalThis[CALL_KEY] = async (note) => { calls.push(note); return calls.length > 1 ? { ok: false, error: 'busy' } : { ok: true }; };
   try {
     assert.deepEqual(await announce({ kind: 'reminder', title: '开盘', body: '09:00 到点了', call: true }, { show }), { called: true });

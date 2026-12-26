@@ -1,11 +1,11 @@
-"""Telegram <-> LiveKit audio gateway for the DSH voice plugin.
+"""Telegram audio gateway: connects 1:1 Telegram calls to a voice page on the web (Muse or ChatGPT Dot).
 
-A dedicated Telegram user account receives 1:1 calls (py-tgcalls), the caller's audio
-is forwarded into a LiveKit room where the DSH voice agent is dispatched, and the
-agent's speech is played back into the Telegram call.
+A dedicated Telegram user account receives and places the calls (py-tgcalls). The page runs in a background Chrome on
+this computer; page_voice.py presses its buttons and carries the sound.
 """
+from __future__ import annotations
+
 import asyncio
-import datetime
 import logging
 import os
 import secrets
@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 
 import aiohttp
-from livekit import api, rtc
 from pyrogram import Client
 from pytgcalls import PyTgCalls, idle
 from pytgcalls import filters as fl
@@ -22,7 +21,9 @@ from pytgcalls.exceptions import CallBusy, CallDeclined, CallDiscarded, TimedOut
 from pytgcalls.types import CallConfig, ChatUpdate, Device, Direction, ExternalMedia
 from pytgcalls.types import MediaStream, RecordStream, StreamFrames
 from pytgcalls.types.raw import AudioParameters
-from dot_voice import DotVoice
+from dot_voice import Dot
+from muse_voice import Muse, speech
+from page_voice import PageVoice, ResidentBrowser
 
 
 def load_env(path: Path) -> None:
@@ -49,12 +50,8 @@ def _need(name: str) -> str:
     return os.environ.get(name, '') if LOGIN_ONLY else os.environ[name]
 
 
-LIVEKIT_URL = _need('LIVEKIT_URL')
-LIVEKIT_API_KEY = _need('LIVEKIT_API_KEY')
-LIVEKIT_API_SECRET = _need('LIVEKIT_API_SECRET')
 DSH_BASE_URL = os.environ.get('DSH_BASE_URL', 'http://127.0.0.1:3080').rstrip('/')
 BRIDGE_TOKEN = _need('DSH_VOICE_BRIDGE_TOKEN')
-AGENT_NAME = os.environ.get('AGENT_NAME', 'dsh-voice')
 TG_API_ID = int(os.environ['TG_API_ID'])
 TG_API_HASH = os.environ['TG_API_HASH']
 TG_SESSION = os.environ.get('TG_SESSION', 'dsh-voice')
@@ -77,6 +74,7 @@ app = Client(
 )
 call_py = PyTgCalls(app)
 sessions: dict[int, 'CallSession'] = {}
+page_browser = ResidentBrowser(Dot() if os.environ.get('INCOMING_VOICE') == 'dot' else Muse())
 
 
 async def bridge(path: str, body: dict) -> dict:
@@ -93,119 +91,84 @@ async def bridge(path: str, body: dict) -> dict:
             return data
 
 
-def room_token(room: str, user_id: int) -> str:
-    return (
-        api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
-        .with_identity(f'tg-{user_id}')
-        .with_name('Telegram caller')
-        .with_ttl(datetime.timedelta(minutes=30))
-        .with_grants(api.VideoGrants(room_join=True, room=room, can_publish=True, can_subscribe=True))
-        .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME)]))
-        .to_jwt()
-    )
-
-
 class CallSession:
     def __init__(self, chat_id: int, outbound_id: str | None = None):
         self.chat_id = chat_id
         self.outbound_id = outbound_id
         self.room_name = f'tg-{chat_id}-{secrets.token_hex(4)}'
-        self.room = None
-        self.source = None
-        self.dot = None
-        self.dot_pending = b''
+        self.page = None
+        self.page_pending = b''
         self.outbound: asyncio.Queue[bytes] = asyncio.Queue(maxsize=3000)  # ~30 s of 10 ms frames
         self.tasks: list[asyncio.Task] = []
         self.closed = False
         self.starting = None
 
-    async def _join_room(self) -> None:
-        self.room = rtc.Room()
-        self.source = rtc.AudioSource(SAMPLE_RATE, CHANNELS)
-        self.room.on('track_subscribed', self._on_track)
-        self.room.on('disconnected', lambda *_: asyncio.ensure_future(self.close()))
-        await self.room.connect(LIVEKIT_URL, room_token(self.room_name, self.chat_id))
-        track = rtc.LocalAudioTrack.create_audio_track('telegram-caller', self.source)
-        await self.room.local_participant.publish_track(
-            track, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
-        )
-
-    async def start(self, voice: str) -> None:
-        """Get the destination ready before accepting the Telegram call."""
-        if voice == 'dot':
-            self.dot = DotVoice(self._return_dot_audio)
-            await asyncio.wait_for(self.dot.connect(), timeout=30)
-        else:
-            await self._join_room()
+    async def start(self) -> None:
+        """Get the page on the line before accepting the Telegram call."""
+        await self._open_page()
         # Accept the call with an external (frame-fed) audio source, then record the caller.
         await call_py.play(self.chat_id, MediaStream(ExternalMedia.AUDIO, AUDIO_PARAMS))
         await call_py.record(self.chat_id, RecordStream(audio=True, audio_parameters=AUDIO_PARAMS))
         self.tasks.append(asyncio.create_task(self._pump_outbound()))
-        if self.dot:
-            self.tasks.append(asyncio.create_task(self._run_dot()))
+        self.tasks.append(asyncio.create_task(self._run_page()))
 
-    async def dial(self, ring_timeout: int) -> None:
-        """Outgoing call: ring first and bring the agent in only once the user picks up."""
+    async def dial(self, ring_timeout: int, text: str = '') -> None:
+        """Outgoing call: ring first and bring the page in only once the user picks up."""
+        message = await speech(text)
         await call_py.play(
             self.chat_id,
             MediaStream(ExternalMedia.AUDIO, AUDIO_PARAMS),
             CallConfig(timeout=ring_timeout),
         )
-        await self._join_room()
         await call_py.record(self.chat_id, RecordStream(audio=True, audio_parameters=AUDIO_PARAMS))
         self.tasks.append(asyncio.create_task(self._pump_outbound()))
+        self.tasks.append(asyncio.create_task(self._say_then_connect(message)))
+
+    async def _open_page(self) -> None:
+        self.page = PageVoice(page_browser, self._return_audio)
+        await asyncio.wait_for(self.page.connect(), timeout=30)
+
+    async def _say_then_connect(self, message: bytes) -> None:
+        """Read the message out, then hand the line to the page."""
+        try:
+            for at in range(0, len(message) - FRAME_BYTES + 1, FRAME_BYTES):
+                await self.outbound.put(message[at:at + FRAME_BYTES])
+            while not self.outbound.empty():
+                await asyncio.sleep(0.05)
+            await self._open_page()
+        except Exception as error:
+            log.warning('the page did not join the call: %s', error)
+            return await self.close()
+        await self._run_page()
 
     def push_caller_audio(self, data: bytes) -> None:
-        if self.closed or not data:
-            return
-        if self.dot:
-            self.dot.send(data)
-            return
-        if self.source is None:
-            return
-        frame = rtc.AudioFrame(data, SAMPLE_RATE, CHANNELS, len(data) // (2 * CHANNELS))
-        asyncio.ensure_future(self.source.capture_frame(frame))
+        if self.page and data and not self.closed:
+            self.page.send(data)
 
-    def _return_dot_audio(self, data: bytes) -> None:
+    def _return_audio(self, data: bytes) -> None:
         if self.closed:
             return
-        self.dot_pending += data
-        while len(self.dot_pending) >= FRAME_BYTES:
-            frame, self.dot_pending = self.dot_pending[:FRAME_BYTES], self.dot_pending[FRAME_BYTES:]
-            # Keep at most 300 ms of queued Dot audio during a slow answer or a network stall.
+        self.page_pending += data
+        while len(self.page_pending) >= FRAME_BYTES:
+            frame, self.page_pending = self.page_pending[:FRAME_BYTES], self.page_pending[FRAME_BYTES:]
+            # Keep at most 300 ms of queued page audio during a slow answer or a network stall.
             if self.outbound.qsize() >= 30:
                 self.outbound.get_nowait()
             self.outbound.put_nowait(frame)
 
-    async def _run_dot(self) -> None:
-        tasks = {asyncio.create_task(self.dot.pump()), asyncio.create_task(self.dot.wait_closed())}
+    async def _run_page(self) -> None:
+        tasks = {asyncio.create_task(self.page.pump()), asyncio.create_task(self.page.wait_closed())}
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()
         except Exception as error:
-            log.warning('Dot audio ended: %s', type(error).__name__)
+            log.warning('page audio ended: %s', type(error).__name__)
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await self.close()
-
-    def _on_track(self, track: rtc.Track, publication, participant) -> None:
-        if track.kind == rtc.TrackKind.KIND_AUDIO and not participant.identity.startswith('tg-'):
-            self.tasks.append(asyncio.create_task(self._read_agent_audio(track)))
-
-    async def _read_agent_audio(self, track: rtc.Track) -> None:
-        stream = rtc.AudioStream(track, sample_rate=SAMPLE_RATE, num_channels=CHANNELS)
-        pending = b''
-        async for event in stream:
-            pending += bytes(event.frame.data)
-            while len(pending) >= FRAME_BYTES:
-                chunk, pending = pending[:FRAME_BYTES], pending[FRAME_BYTES:]
-                try:
-                    self.outbound.put_nowait(chunk)
-                except asyncio.QueueFull:
-                    pass  # drop rather than let latency grow without bound
 
     async def _pump_outbound(self) -> None:
         """Send one 10 ms frame per tick; fill gaps with silence so the stream stays continuous."""
@@ -235,10 +198,8 @@ class CallSession:
             if task is not current:
                 task.cancel()
         try:
-            if self.dot:
-                await self.dot.close()
-            if self.room:
-                await self.room.disconnect()
+            if self.page:
+                await self.page.close()
         except Exception as error:
             log.warning('voice connection cleanup failed: %s', type(error).__name__)
         try:
@@ -282,9 +243,8 @@ async def answer_incoming(session: CallSession) -> None:
         if not verdict.get('allowed'):
             log.info('caller not allowed')
             return await session.close()
-        voice = verdict.get('voice', 'lucy')
-        await session.start(voice)
-        log.info('incoming call answered via %s', voice)
+        await session.start()
+        log.info('incoming call answered via %s', page_browser.site.name)
     except Exception:
         log.exception('failed to start call')
         await session.close()
@@ -324,12 +284,12 @@ async def place_call(job: dict) -> None:
             'call/start', {'room': session.room_name, 'userId': chat_id, 'outboundId': job['id']}
         )
         if not verdict.get('allowed'):
-            raise RuntimeError('callee is not in the allow list')
+            raise RuntimeError('this call is no longer wanted')
         try:
             await app.get_users(chat_id)  # makes sure the account knows the peer before dialing
         except Exception as error:
             log.warning('could not resolve %s: %s', chat_id, error)
-        await session.dial(int(job.get('ringTimeoutSeconds') or 45))
+        await session.dial(int(job.get('ringTimeoutSeconds') or 45), verdict.get('speech', ''))
         log.info('outgoing call %s answered in room %s', chat_id, session.room_name)
     except Exception as error:
         outcome, detail = outcome_of(error), f'{type(error).__name__}: {error}'
@@ -343,7 +303,7 @@ async def place_call(job: dict) -> None:
 
 
 async def outbound_loop() -> None:
-    """Poll the plugin for calls the assistant wants to place; one call at a time."""
+    """Poll the plugin for calls to place; one call at a time."""
     while True:
         await asyncio.sleep(OUTBOUND_POLL_SECONDS)
         if sessions:
@@ -367,11 +327,13 @@ async def on_frames(_: PyTgCalls, update: StreamFrames) -> None:
 
 async def main() -> None:
     await call_py.start()
-    poller = asyncio.create_task(outbound_loop())
+    tasks = [asyncio.create_task(outbound_loop()), asyncio.create_task(page_browser.keep())]
     try:
         await idle()
     finally:
-        poller.cancel()
+        for task in tasks:
+            task.cancel()
+        await page_browser.shutdown()
 
 
 async def login() -> None:

@@ -3,13 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 /**
- * The personal-assistant plugin keeps its data outside plugin-data/ (settings, task board, Telegram session) and its
+ * The personal-assistant plugin keeps its data outside plugin-data/ (settings, Telegram session) and its
  * secrets in the Harness credential store. This module turns all of that into one JSON document that the normal
  * sync engine can merge, and applies a merged document back. Everything goes to the private sync repository in clear
  * text, secrets included, because the user asked for it.
  *
- * Document: { version, settings, tasks: [{ id }], credentials: { REF: value }, session: { name, data(base64) } }
- *  - settings merge key by key, tasks merge per id, credentials per reference name.
+ * Document: { version, settings, credentials: { REF: value }, session: { name, data(base64) } }
+ *  - settings merge key by key, credentials per reference name.
  *  - The Telegram session is adopted once: a machine without the session file gets it, a machine that has one keeps
  *    it. Two machines using the same Telegram session at once makes Telegram revoke it.
  */
@@ -20,12 +20,10 @@ const home = () => process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const dir = () => path.join(home(), 'personal-assistant');
 const files = () => ({
   settings: path.join(dir(), 'settings.json'),
-  tasks: path.join(dir(), 'tasks.json'),
   worker: path.join(dir(), 'worker'),
 });
 
 const DEFAULT_REFS = {
-  livekitUrlEnv: 'LIVEKIT_URL', livekitApiKeyEnv: 'LIVEKIT_API_KEY', livekitApiSecretEnv: 'LIVEKIT_API_SECRET',
   bridgeTokenEnv: 'DSH_VOICE_BRIDGE_TOKEN', telegramApiIdEnv: 'TG_API_ID', telegramApiHashEnv: 'TG_API_HASH',
 };
 const SAFE = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -49,14 +47,10 @@ const sessionName = (settings) => {
   return SAFE.test(v) ? v : 'dsh-voice';
 };
 
-/** Newest modification time among the files the document is built from, for change detection. */
+/** Modification time of the settings, for change detection. */
 export async function sourceMtime() {
   const f = files();
-  let latest = null;
-  for (const file of [f.settings, f.tasks]) {
-    try { const m = (await fs.stat(file)).mtimeMs; if (latest === null || m > latest) latest = m; } catch { /* not there yet */ }
-  }
-  return latest;
+  try { return (await fs.stat(f.settings)).mtimeMs; } catch { return null; /* not there yet */ }
 }
 
 /** Build the document from the local files and the credential store. previous: the document exported last time. */
@@ -65,8 +59,6 @@ export async function exportDoc(credentials, previous) {
   const doc = { version: 1 };
   const settings = await readJson(f.settings);
   if (settings && typeof settings === 'object' && !Array.isArray(settings)) doc.settings = settings;
-  const tasks = await readJson(f.tasks);
-  if (Array.isArray(tasks)) doc.tasks = tasks.filter((t) => t && typeof t === 'object' && t.id);
   if (credentials) {
     const found = {};
     for (const ref of refsOf(doc.settings)) {
@@ -89,9 +81,6 @@ export async function importDoc(doc, credentials) {
   const f = files();
   if (doc.settings && typeof doc.settings === 'object' && !same(doc.settings, await readJson(f.settings))) {
     await writePrivate(f.settings, JSON.stringify(doc.settings, null, 2)); changed.push('settings');
-  }
-  if (Array.isArray(doc.tasks) && !same(doc.tasks, await readJson(f.tasks))) {
-    await writePrivate(f.tasks, JSON.stringify(doc.tasks, null, 2)); changed.push('tasks');
   }
   if (credentials && doc.credentials && typeof doc.credentials === 'object') {
     for (const [ref, value] of Object.entries(doc.credentials)) {

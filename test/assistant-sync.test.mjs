@@ -14,28 +14,26 @@ const vault = () => {
 };
 const dir = path.join(home, 'personal-assistant');
 
-test('export carries settings, tasks, the credentials the settings point at, and the Telegram session', async () => {
+test('export carries settings, the credentials the settings point at, and the Telegram session', async () => {
   await fs.mkdir(path.join(dir, 'worker'), { recursive: true });
-  await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({ assistantName: 'Lucy', livekitApiKeyEnv: 'MY_LK_KEY', telegramSession: 'dsh-voice' }));
-  await fs.writeFile(path.join(dir, 'tasks.json'), JSON.stringify([{ id: 't1', title: 'a' }, { title: 'no id' }]));
+  await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({ myTelegramId: '111', telegramApiIdEnv: 'MY_TG_ID', telegramSession: 'dsh-voice' }));
   await fs.writeFile(path.join(dir, 'worker', 'dsh-voice.session'), Buffer.from([1, 2, 3]));
   const v = vault();
-  v.m.set('MY_LK_KEY', 'key-1'); v.m.set('LIVEKIT_URL', 'wss://x'); v.m.set('UNRELATED', 'nope');
+  v.m.set('MY_TG_ID', '1'); v.m.set('TG_API_HASH', 'h'); v.m.set('UNRELATED', 'nope');
   const doc = await exportDoc(v);
-  assert.equal(doc.settings.assistantName, 'Lucy');
-  assert.deepEqual(doc.tasks.map((t) => t.id), ['t1']);
-  assert.deepEqual(doc.credentials, { MY_LK_KEY: 'key-1', LIVEKIT_URL: 'wss://x' });
+  assert.equal(doc.settings.myTelegramId, '111');
+  assert.deepEqual(doc.credentials, { MY_TG_ID: '1', TG_API_HASH: 'h' });
   assert.equal(doc.session.data, Buffer.from([1, 2, 3]).toString('base64'));
 });
 
 test('import writes files and credentials on a new machine, and never replaces an existing session', async () => {
   const other = await fs.mkdtemp(path.join(os.tmpdir(), 'assistant-sync-b-'));
   process.env.DSH_HOME = other;
-  const doc = { version: 1, settings: { assistantName: 'Lucy' }, tasks: [{ id: 't1' }], credentials: { LIVEKIT_URL: 'wss://x', 'bad ref': 'x' }, session: { name: 'dsh-voice', data: Buffer.from('abc').toString('base64') } };
+  const doc = { version: 1, settings: { myTelegramId: '111' }, credentials: { TG_API_HASH: 'h', 'bad ref': 'x' }, session: { name: 'dsh-voice', data: Buffer.from('abc').toString('base64') } };
   const v = vault();
   const changed = await importDoc(doc, v);
-  assert.deepEqual(changed.sort(), ['credential:LIVEKIT_URL', 'session', 'settings', 'tasks']);
-  assert.equal(v.m.get('LIVEKIT_URL'), 'wss://x');
+  assert.deepEqual(changed.sort(), ['credential:TG_API_HASH', 'session', 'settings']);
+  assert.equal(v.m.get('TG_API_HASH'), 'h');
   assert.equal(v.m.has('bad ref'), false);
   const sessionFile = path.join(other, 'personal-assistant', 'worker', 'dsh-voice.session');
   assert.equal((await fs.readFile(sessionFile)).toString(), 'abc');
