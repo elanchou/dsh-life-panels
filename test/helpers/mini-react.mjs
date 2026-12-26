@@ -18,8 +18,13 @@ export function miniReact() {
     const next = c.slots[i] = { deps, off: null };
     c.effects.push(() => { try { if (typeof prev.off === 'function') prev.off(); next.off = f(); } catch (e) { errors.push(e); } });
   };
+  class Component {
+    constructor(props) { this.props = props; this.state = {}; }
+    setState(v) { this.state = { ...this.state, ...(typeof v === 'function' ? v(this.state) : v) }; dirty = true; }
+  }
+  Component.prototype.isReactComponent = {};
   const React = {
-    createElement: h, Fragment: (p) => p.children, useEffect,
+    createElement: h, Fragment: (p) => p.children, useEffect, Component,
     useState(init) {
       const [c, i] = slot(() => (typeof init === 'function' ? init() : init));
       return [c.slots[i], (v) => { const n = typeof v === 'function' ? v(c.slots[i]) : v; if (n !== c.slots[i]) { c.slots[i] = n; dirty = true; } }];
@@ -40,6 +45,14 @@ export function miniReact() {
       const k = key + ':' + (node.props.key ?? '') + ':' + (node.type.name || 'anon');
       if (!instances.has(k)) instances.set(k, { slots: {}, effects: [], i: 0 });
       const inst = instances.get(k);
+      if (node.type.prototype && node.type.prototype.isReactComponent) {
+        const C = node.type; const props = { ...node.props, children: node.children };
+        const obj = inst.obj || (inst.obj = new C(props));
+        obj.props = props;
+        // Like React: a class with getDerivedStateFromError catches what its subtree throws while rendering.
+        if (!C.getDerivedStateFromError) return expand(obj.render(), k);
+        try { return expand(obj.render(), k); } catch (e) { obj.state = { ...obj.state, ...C.getDerivedStateFromError(e) }; return expand(obj.render(), k); }
+      }
       inst.i = 0; current = inst;
       return expand(node.type({ ...node.props, children: node.children }), k);
     }

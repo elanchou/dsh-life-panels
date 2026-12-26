@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       ovSessions: 'DSH 会话', ovSesNeed: '{n} 个等你回复', ovSesWait: '等你回复', ovSesRun: '运行中', ovSesDone: '已完成', ovSesIdle: '没有运行中或等你回复的会话', ovUntitled: '未命名会话',
       ovReach: '连接出了问题', ovSync: '云同步', ovApi: 'Agent 接口',
       ovAllOff: '总览里的卡片都关掉了，可以在「功能」标签里重新打开。', ovNewVideos: '{n} 个未看新视频', ovUnread: '{n} 篇待读',
-      empty: '没有启用任何面板。',
+      empty: '没有启用任何面板。', paneFail: '这一页出错了', paneHint: '其他页面照常可用。', paneRetry: '重试',
     };
     const en = {
       panel: 'ElansStack', overview: 'Overview', personal: 'Personal', news: 'Feeds', settings: 'Settings', tabToday: 'Today',
@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
       ovSessions: 'DSH sessions', ovSesNeed: '{n} need you', ovSesWait: 'needs you', ovSesRun: 'running', ovSesDone: 'finished', ovSesIdle: 'Nothing running or waiting for you', ovUntitled: 'Untitled session',
       ovReach: 'Connection problems', ovSync: 'Cloud sync', ovApi: 'Agent API',
       ovAllOff: 'All overview cards are off. Turn them back on in the Features tab.', ovNewVideos: '{n} new videos', ovUnread: '{n} to read',
-      empty: 'No panels are enabled.',
+      empty: 'No panels are enabled.', paneFail: 'This page hit an error', paneHint: 'The other pages still work.', paneRetry: 'Try again',
     };
 
     Object.assign(zh, { dateLocale: 'zh-CN', justNow: '刚刚', minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前' });
@@ -120,6 +120,30 @@ window.__ModuleLoader__.load({
       lifeNotify();
     }
 
+    const Pane = (props) => props.draw() || null;
+    /** A panel that throws while drawing costs its own page only. React can only catch this in a class. */
+    class Guard extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null, tries: 0 };
+        this.retry = () => {
+          // What a panel kept from last time may be what broke it, so it starts from scratch.
+          if (window.__lifeKept) window.__lifeKept.clear();
+          this.setState({ error: null, tries: this.state.tries + 1 });
+        };
+      }
+      static getDerivedStateFromError(error) { return { error }; }
+      render() {
+        const { error, tries } = this.state;
+        if (!error) return h(Pane, { key: tries, draw: this.props.draw });
+        if (this.props.quiet) return null;
+        return h('div', { className: 'lp-root' }, h('div', { className: 'lp-inner' },
+          h(Empty, { icon: 'alert', text: TT('paneFail') },
+            h('p', { className: 'lp-muted' }, TT('paneHint') + ' ' + String((error && error.message) || error)),
+            h('button', { type: 'button', className: 'lp-primary', onClick: this.retry }, TT('paneRetry')))));
+      }
+    }
+
     /** One Settings page: the panels of the settings group as a list on the left (a strip on narrow screens). */
     function SettingsPage(props) {
       const { t: _t, ...rest } = props;
@@ -132,7 +156,7 @@ window.__ModuleLoader__.load({
         h('nav', { className: 'st-nav', role: 'tablist', 'aria-label': TT('setNav') }, inner.map((x) => h('button', {
           key: x.id, type: 'button', role: 'tab', 'aria-selected': active === x.id, className: 'st-item' + (active === x.id ? ' is-active' : ''), onClick: () => pickTab(x.id),
         }, h('span', { className: 'st-ico' }, h(x.icon, { size: 16, active: active === x.id })), h('span', { className: 'st-name' }, labelOf(x))))),
-        h('div', { className: 'st-body' }, current ? h(React.Fragment, { key: current.id }, current.render(rest)) : null));
+        h('div', { className: 'st-body' }, current ? h(Guard, { key: current.id, draw: () => current.render(rest) }) : null));
     }
 
     function HubPanel(props) {
@@ -162,9 +186,9 @@ window.__ModuleLoader__.load({
         list.length ? h('nav', { className: 'lh-bar', role: 'tablist', onKeyDown: onKey }, tabs) : null,
         h('div', { className: 'lh-body' },
           h('div', { className: 'lh-body-in' },
-            current ? h(React.Fragment, { key: current.id }, current.render(rest))
+            current ? h(Guard, { key: current.id, draw: () => current.render(rest) })
               : h('div', { className: 'lp-root' }, h('div', { className: 'lp-inner' }, h(Empty, { icon: 'sparkle', text: t('empty') }))))),
-        h(PodBar));
+        h(Guard, { quiet: true, draw: () => h(PodBar) }));
     }
 
     /** Sidebar glyph with a dot while a member reports activity (timer running, audio playing). */
