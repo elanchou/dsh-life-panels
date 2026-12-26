@@ -21,13 +21,12 @@ async function callPlugin(name, input) {
 /** One compact snapshot across the panels, so an agent can start from a single call. */
 async function today() {
   const day = localToday();
-  const [cal, focus, vocab, trips, market, news, tube, read, notes, wx, shop] = await Promise.all([
+  const [cal, focus, vocab, trips, market, news, tube, read, notes, wx] = await Promise.all([
     callPlugin('calendar-reminders', { action: 'list', scope: 'open' }), callPlugin('focus', { action: 'status' }),
     callPlugin('vocabulary', { action: 'status' }), callPlugin('travel-planner', { action: 'list_trips' }),
     callPlugin('market', { action: 'quotes' }), callPlugin('news-feeds', { action: 'headlines', limit: 5 }),
     callPlugin('youtube', { action: 'channels' }), callPlugin('reading-list', { action: 'list', status: 'unread' }),
     callPlugin('notes', { action: 'list', limit: 5 }), callPlugin('elans-stack', { action: 'weather' }),
-    callPlugin('ecommerce', { action: 'todo' }),
   ]);
   const out = { ok: true, date: day };
   if (cal) {
@@ -60,21 +59,13 @@ async function today() {
   if (tube) out.youtube = { newVideos: (tube.channels || []).reduce((a, c) => a + (c.newCount || 0), 0) };
   if (read) out.readingList = { unread: (read.counts || {}).unread || 0 };
   if (notes) out.notes = { total: notes.total, recent: (notes.items || []).map((n) => ({ id: n.id, title: n.title || clip(n.body.split('\n')[0], 60), tasks: n.tasks, pinned: n.pinned })) };
-  if (shop) {
-    out.ecommerce = {
-      restock: shop.restock.map((r) => ({ sku: r.sku, title: r.title, status: r.status, daysCover: r.daysCover, suggestedQty: r.suggestedQty })),
-      losingListings: shop.losingListings.map((r) => ({ sku: r.sku, platform: r.platform, market: r.market, profit: r.profit, currency: r.currency })),
-      lateBatches: shop.lateBatches.map((r) => ({ id: r.id, sku: r.sku, qty: r.qty, daysLate: r.daysLate })),
-      unpaidSuppliers: { count: shop.unpaidSuppliers.length, totalCny: Math.round(shop.unpaidSuppliers.reduce((a, r) => a + r.unpaidCny, 0) * 100) / 100 },
-    };
-  }
   if (wx && wx.weather) out.weather = { city: wx.city, now: wx.weather.now, days: wx.weather.days };
   return out;
 }
 
 const TODAY_TOOL = {
   name: 'dashboard_today',
-  description: 'One-call overview of Elan\'s day across the panels: overdue, today\'s and upcoming reminders, focus progress, vocabulary due, current or next trip, what the shop needs (restock, loss-making listings, late purchases, supplier balances), market indices and watchlist, latest headlines, new YouTube videos, unread reading list, recent notes and weather. Sections for panels that are not installed are omitted. Start here, then use the specific tools to change things.',
+  description: 'One-call overview of Elan\'s day across the panels: overdue, today\'s and upcoming reminders, focus progress, vocabulary due, current or next trip, market indices and watchlist, latest headlines, new YouTube videos, unread reading list, recent notes and weather. Sections for panels that are not installed are omitted. Start here, then use the specific tools to change things.',
   parameters: { type: 'object', properties: { action: { type: 'string', enum: ['get'], description: 'Always get.' } }, required: ['action'], additionalProperties: false },
 };
 

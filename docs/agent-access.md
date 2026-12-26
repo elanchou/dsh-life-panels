@@ -43,7 +43,7 @@ curl -s https://<host>/v1/tools/notes -H "Authorization: Bearer dsh_…" \
 
 `quick_capture` files one line the way the overview's capture box does (link → reading list, date or time →
 reminder, otherwise a note), which is the easiest write for a voice or chat agent. `dashboard_today` returns overdue and today's reminders, focus and vocabulary progress, the current or next
-trip, what the shop needs (restock, loss-making listings, late purchases, supplier balances), market indices and watchlist, headlines, new videos, unread articles, recent notes and weather in one
+trip, market indices and watchlist, headlines, new videos, unread articles, recent notes and weather in one
 call; it is the intended first call for a daily briefing.
 
 Never offered: `cloud_sync`, `lan_host`, `agent_api`, `icafe_workflow`, the TV proxy and phone-remote actions,

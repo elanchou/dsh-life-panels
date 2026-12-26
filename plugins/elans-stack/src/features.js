@@ -40,7 +40,7 @@
     }
 
     /** Overview cards: [id, the panel it depends on, label key]. A card also hides when its panel is hidden. */
-    const OV_CARDS = [['podcasts', 'podcasts', 'ovPods'], ['tv', 'iptv', 'ovTv'], ['feeds', 'news-feeds', 'ovNews'], ['weather', null, 'ovWeather'], ['todo', 'calendar-reminders', 'ovTodo'], ['shop', null, 'ovShop'], ['trip', 'travel-planner', 'ovTrip'],
+    const OV_CARDS = [['podcasts', 'podcasts', 'ovPods'], ['tv', 'iptv', 'ovTv'], ['feeds', 'news-feeds', 'ovNews'], ['weather', null, 'ovWeather'], ['todo', 'calendar-reminders', 'ovTodo'], ['trip', 'travel-planner', 'ovTrip'],
       ['market', 'market', 'ovMarket'], ['crypto', 'market', 'ovCrypto'], ['notes', 'notes', 'ovNotes'], ['sessions', null, 'ovSessions'], ['reach', null, 'ovReach']];
     const cardOn = (id) => { const c = OV_CARDS.find((x) => x[0] === id); return !isOff('card:' + id) && !(c && c[1] && isOff(c[1])); };
 
