@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { createService, runOnce } from './supervisor.js';
 import { WORKER_DIR, WORKER_SRC, migrateLegacy } from './paths.js';
 
-const WORKER_FILES = ['telegram_gateway.py', 'requirements.txt', 'dot_voice.py', 'dot_audio.js', 'muse_voice.py', 'muse_teach.js', 'page_voice.py'];
+const WORKER_FILES = ['telegram_gateway.py', 'requirements.txt', 'dot_voice.py', 'dot_audio.js', 'muse_voice.py', 'muse_teach.js', 'page_voice.py', 'plain_chrome.py'];
 /** Voices that are a web page in the gateway's own Chrome: their setup script, and the file it leaves behind. */
 const PAGES = { muse: ['muse_voice.py', 'muse-target.json'], dot: ['dot_voice.py', 'dot-url'] };
 
@@ -111,7 +111,7 @@ export function createWorkers(ctx, getConfig) {
 
   const setup = { voice: '', running: false, error: '' };
 
-  /** How the gateway currently runs the page: hidden, window, signin or setup. */
+  /** How the gateway currently runs the page: hidden, window, signin, setup or blocked. */
   function pageState(voice) {
     if (gateway.snapshot().state !== 'running') return '';
     try {

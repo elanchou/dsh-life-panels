@@ -1,6 +1,6 @@
 {
   "name": "@local/livekit-telegram-voice",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -21,6 +21,7 @@
     "worker/muse_voice.py",
     "worker/muse_teach.js",
     "worker/page_voice.py",
+    "worker/plain_chrome.py",
     "worker/requirements.txt",
     "worker/.env.example",
     "README.md",

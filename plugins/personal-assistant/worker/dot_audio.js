@@ -1,6 +1,6 @@
 (() => {
-  // Another page can use this bridge by defining LUCY_SITE around it (muse_voice.py); on its own it serves the Dot page.
-  const site = typeof LUCY_SITE === 'undefined' ? { origin: 'https://chatgpt.com', path: '/dots/' } : LUCY_SITE;
+  // Which page this is for: defined around this script by muse_voice.py and dot_voice.py.
+  const site = LUCY_SITE;
   if (window !== window.top || location.origin !== site.origin) return;
 
   const rate = 48000;

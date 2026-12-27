@@ -19,8 +19,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'worker'))
+import dot_voice as dv
 import muse_voice as mv
 import page_voice as pv
+import plain_chrome as pc
 
 RATE = 48000
 FRAME = RATE // 100
@@ -55,6 +57,24 @@ async def launch(playwright, site, *, hidden, setup=False):
         tempfile.mkdtemp(prefix='muse-test-'), headless=not screen, executable_path=os.environ.get('LUCY_TEST_CHROME') or None,
         args=['--mute-audio', '--autoplay-policy=no-user-gesture-required', *OFFLINE], **({} if hidden else {'user_agent': 'Windowed'}),
     )
+
+
+# The site's question whether a person is there. Once answered, it sets a cookie and loads the page that was asked for.
+CHECK = """<!doctype html><title>Just a moment...</title><h1>Verify you are human</h1><script>
+setInterval(async () => { const r = await fetch('/answer?bridge=' + (typeof lucyDotAudio + typeof lucyDotOutput)); if (r.status === 200) location.reload(); }, 150);</script>"""
+
+
+def find_test_chrome():
+    if os.environ.get('LUCY_TEST_CHROME'):
+        return os.environ['LUCY_TEST_CHROME']
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        return playwright.chromium.executable_path
+
+
+def plain(profile, chrome=None):
+    extra = ['--no-sandbox', *OFFLINE, *([] if os.environ.get('DISPLAY') else ['--headless=new'])]
+    return pc.PlainChrome(profile, lambda: chrome, extra)
 
 
 def tone(frame, hz=440):
@@ -254,7 +274,6 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             await browser.shutdown()
 
     async def test_dot_uses_its_own_buttons_and_only_its_own_address(self):
-        import dot_voice as dv
         from playwright.async_api import async_playwright
 
         dot = dv.Dot()
@@ -282,6 +301,158 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             await page.goto('https://chatgpt.com/other')
             self.assertIsNone(await dot.start(page))
             await context.close()
+
+    async def checked_site(self):
+        """A Dot site that asks for a person until the check is answered, and remembers the answer in a cookie."""
+        site = types.SimpleNamespace(answered=False, forget=False, loads=[], bridge=set(), body=PAGE.replace('Start voice call', 'Start call'))
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                person = 'person=yes' in (self.headers.get('cookie') or '')
+                status, body, cookie = 200, 'ok', ''
+                if self.path.startswith('/answer'):
+                    site.bridge.add(self.path.split('=')[1])
+                    status = 200 if site.answered else 403
+                    cookie = 'person=yes; Max-Age=9999; Path=/' if site.answered else ''
+                elif self.path.startswith('/dots/'):
+                    site.loads.append('dot' if person else 'check')
+                    body = site.body if person else CHECK
+                    if person and site.forget:
+                        cookie = 'person=; Max-Age=0; Path=/'
+                self.send_response(status)
+                self.send_header('content-type', 'text/html; charset=utf-8')
+                if cookie:
+                    self.send_header('set-cookie', cookie)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        folder = Path(tempfile.mkdtemp(prefix='dot-state-'))
+        for owner, name, value in ((dv, 'ORIGIN', f'http://127.0.0.1:{server.server_port}'), (dv.Dot, 'target', folder / 'dot-url'),
+                                   (dv.Dot, 'setup_pid', folder / 'dot-setup.pid'), (dv.Dot, 'profile', folder / 'chrome'), (pc, 'BUTTON_SECONDS', 4)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.chrome = await asyncio.to_thread(find_test_chrome)
+        site.joined = []
+        enter = pc.Visit.enter
+
+        async def counted(visit):
+            site.joined.append(site.loads[-1])
+            await enter(visit)
+        patch = mock.patch.object(pc.Visit, 'enter', counted)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return site
+
+    async def tend_until(self, browser, state, turns=15):
+        for _ in range(turns):
+            await browser._tend()
+            if browser.state == state:
+                return
+            await asyncio.sleep(0.3)
+        self.fail(f'{browser.state} instead of {state}')
+
+    async def test_dot_setup_leaves_the_check_to_the_user_and_the_gateway_is_not_asked_again(self):
+        site = await self.checked_site()
+        site.body = '<!doctype html><title>Dots</title><h1>Pick one</h1>'
+        setup = asyncio.create_task(dv.setup(plain(dv.Dot.profile, self.chrome)))
+        await until(lambda: site.bridge)
+        await asyncio.sleep(2.5)
+        self.assertEqual((site.loads, setup.done()), (['check'], False), 'the check is not reloaded or answered for the user')
+        site.answered = True
+        await until(lambda: 'dot' in site.loads)
+        self.assertNotIn('check', site.joined, 'nothing attaches to Chrome while it asks')
+        self.assertEqual(site.bridge, {'undefinedundefined'}, 'nothing of the bridge is in the page while it asks')
+        await asyncio.sleep(3)
+        self.assertFalse(setup.done(), 'a page without a call button is not a Dot to call')
+        site.body = PAGE.replace('Start voice call', 'Start call')
+        other = plain(dv.Dot.profile, self.chrome)
+        other.port = json.loads((dv.Dot.profile / 'dsh-chrome.json').read_text())['port']
+        visit = pc.Visit(other, dv.Dot())
+        await visit.enter()
+        await visit.context.pages[0].goto(dv.ORIGIN + '/dots/abc')  # the user opens a Dot
+        await visit.leave()
+        await asyncio.wait_for(setup, 20)
+        self.assertEqual(dv.Dot.target.read_text().strip(), dv.ORIGIN + '/dots/abc')
+        self.assertFalse(dv.Dot.setup_pid.exists())
+        self.assertEqual(await other.tabs(), [], 'its Chrome is closed')
+
+        site.loads.clear()
+        browser = pc.VisitedBrowser(dv.Dot(), plain(dv.Dot.profile, self.chrome))
+        try:
+            await self.tend_until(browser, 'window')
+            for _ in range(2):
+                heard = []
+                voice = pv.PageVoice(browser, heard.append)
+                await voice.connect()
+                self.assertGreater(strength(await self.talk(voice, heard), 440), 0.8)
+                await voice.close()
+                await voice.releasing
+                await self.tend_until(browser, 'window')
+            self.assertEqual(site.loads, ['dot'] * 4, 'opened, joined, and once after each call; never a check')
+        finally:
+            await browser.shutdown()
+
+    async def test_dot_asks_the_user_when_the_check_comes_back_and_stops_when_it_never_ends(self):
+        site = await self.checked_site()
+        dv.Dot.target.write_text(dv.ORIGIN + '/dots/abc\n')
+        browser = pc.VisitedBrowser(dv.Dot(), plain(dv.Dot.profile, self.chrome))
+        try:
+            await browser._tend()
+            await browser._tend()
+            self.assertEqual((browser.state, browser.visit, site.joined), ('signin', None, []), 'nothing attaches while the user is needed')
+            with self.assertRaisesRegex(RuntimeError, 'sign in'):
+                await pv.PageVoice(browser, print).connect()
+            site.answered = True
+            await self.tend_until(browser, 'window')
+            self.assertEqual(site.bridge, {'undefinedundefined'})
+
+            site.forget = True  # from now on every load brings the check back
+            await browser.page.goto(dv.ORIGIN + '/dots/abc')
+            browser.checked = 0.0
+            with mock.patch.object(pc, 'FRESH_SECONDS', -1):
+                await browser.page.reload()
+                await self.tend_until(browser, 'blocked', 40)
+            self.assertEqual(await browser.chrome.tabs(), [], 'the user is not asked for ever')
+            loads = len(site.loads)
+            await browser._tend()
+            self.assertEqual(len(site.loads), loads)
+            with self.assertRaisesRegex(RuntimeError, 'human check'):
+                await pv.PageVoice(browser, print).connect()
+            dv.Dot.setup_pid.write_text(str(os.getpid()))
+            await browser._tend()
+            self.assertEqual((browser.state, browser.checks), ('setup', 0), 'the setup starts afresh')
+        finally:
+            await browser.shutdown()
+
+    async def test_a_window_the_user_closed_stays_closed_and_a_lost_chrome_is_replaced(self):
+        site = await self.checked_site()
+        dv.Dot.target.write_text(dv.ORIGIN + '/dots/abc\n')
+        lost = plain(dv.Dot.profile, self.chrome)
+        site.answered = True
+        await lost.start(dv.ORIGIN + '/dots/abc')
+        browser = pc.VisitedBrowser(dv.Dot(), plain(dv.Dot.profile, self.chrome))
+        try:
+            await self.tend_until(browser, 'window')
+            self.assertIsNotNone(lost.child.poll(), 'a Chrome left by a crash does not block the profile')
+            await browser.chrome.quit()  # the user quits it: the next call must still find a page
+            await asyncio.sleep(0.5)
+            await self.tend_until(browser, 'window')
+            self.assertTrue(browser._alive())
+            await browser._hand_over()
+            await browser.chrome.quit()
+            loads = len(site.loads)
+            for _ in range(3):
+                await browser._tend()
+            self.assertEqual((browser.state, len(site.loads)), ('signin', loads))
+        finally:
+            await browser.shutdown()
 
     async def test_setup_learns_both_buttons_from_two_clicks(self):
         from playwright.async_api import async_playwright

@@ -38,14 +38,16 @@ You <-> Telegram call <-> gateway (py-tgcalls) <-> Muse or Dot in a background C
    The login is saved as `~/.dsh/personal-assistant/worker/<telegramSession>.session`; keep that file private. In Telegram's privacy settings, both accounts must allow calls from each other.
 5. Press **Set up Muse** or **Set up Dot** on the page, once:
    - **Muse:** sign in and open the page that can place a call, press "开始记录" in the bar at the top, then press the page's call button, wait for the call to connect, and press its hang-up button. The address and the two buttons are remembered in `muse-target.json`; if the page changes its layout, do the setup again.
-   - **Dot:** sign in to ChatGPT and open your Dot. The window closes by itself.
+   - **Dot:** pass ChatGPT's human check if it shows one, sign in and open your Dot. The window closes by itself.
 
 ## Where the web page runs
 
 You do not need to keep Chrome open. The gateway runs its own copy of Chrome in the background, without a window, with a profile of its own (`muse-chrome`, `dot-chrome`) that keeps the sign-in. A window appears only
 
 - during the setup, and when the sign-in has expired;
-- minimized, if the site does not work in a Chrome without a window.
+- minimized, if the site does not work in a Chrome without a window. For Dot this is always so.
+
+ChatGPT checks whether a person is there. That check is yours to answer: Dot opens in an ordinary Chrome that nothing is attached to, and the gateway joins only once you are signed in and the check is gone. If ChatGPT asks again each time the gateway joins, the page says so and stops opening windows; use Muse then. A VPN or proxy often makes the check appear more often. While Dot runs, its Chrome can be controlled by other programs on this Mac through a local port, as with any Chrome started for debugging. Calls press the buttons for you, which OpenAI may not allow for your account; that is your decision.
 
 The page cannot be shown inside DSH itself. In a browser, DSH could only use an iframe, and a page cannot press buttons in another site's iframe; most sign-in pages refuse to load in one at all. DSH Desktop has a real web view, but it denies the microphone and forgets sign-ins when the app restarts.
 
