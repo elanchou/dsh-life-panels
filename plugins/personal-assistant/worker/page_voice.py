@@ -29,24 +29,26 @@ TEND_SECONDS = 5
 FRESH_SECONDS = 30 * 60
 SIGN_IN_RETRY_SECONDS = 10 * 60
 
+# Nobody looks at the page for days; Chrome must not slow it down.
+QUIET = [
+    '--mute-audio', '--autoplay-policy=no-user-gesture-required',
+    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+]
+
 log = logging.getLogger('dsh-telegram-gateway')
 
 NOTES = {
     'hidden': '%s is ready, running without a window',
     'window': '%s does not work without a window, so its window is kept minimized',
     'signin': '%s needs you: sign in in its Chrome window, or run the setup again',
+    'blocked': '%s asks for a human check again whenever the gateway joins, so it cannot be used for calls now',
 }
 
 
 async def open_chrome(playwright, site, *, hidden, setup=False):
     site.profile.mkdir(mode=0o700, exist_ok=True)
-    quiet = [
-        '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,900',
-        # Nobody looks at this page for days; Chrome must not slow it down.
-        '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
-    ]
     return await playwright.chromium.launch_persistent_context(
-        str(site.profile), channel='chrome', headless=hidden, chromium_sandbox=True, args=[] if setup else quiet, timeout=10000,
+        str(site.profile), channel='chrome', headless=hidden, chromium_sandbox=True, args=[] if setup else [*QUIET, '--window-size=1280,900'], timeout=10000,
         **site.browser_options,
     )
 
@@ -113,10 +115,12 @@ class ResidentBrowser:
         self.site.load()
         self.playwright = await async_playwright().start()
         self.context = await self.launch(self.playwright, self.site, hidden=hidden)
+        await self._equip(self.context.pages[0] if self.context.pages else await self.context.new_page())
+
+    async def _equip(self, page):
         # Without a window nobody could answer the page's question; what it gets is the caller's voice, not the real microphone.
         parts = urlsplit(self.site.url)
         await self.context.grant_permissions(['microphone'], origin=f'{parts.scheme}://{parts.netloc}')
-        page = self.context.pages[0] if self.context.pages else await self.context.new_page()
         await page.expose_binding('lucyDotOutput', self._on_audio)
         await page.add_init_script(script=self.site.script())
         page.on('crash', lambda *_: asyncio.ensure_future(page.close()))
@@ -146,13 +150,19 @@ class ResidentBrowser:
         return True
 
     async def _minimize(self):
+        """Put a visible window away. Pressing a button in it brings it back, so this is repeated after each press."""
+        await self._window('minimized')
+
+    async def _window(self, state):
+        if self.hidden:
+            return
         try:
             session = await self.context.new_cdp_session(self.page)
             window = await session.send('Browser.getWindowForTarget')
-            await session.send('Browser.setWindowBounds', {'windowId': window['windowId'], 'bounds': {'windowState': 'minimized'}})
+            await session.send('Browser.setWindowBounds', {'windowId': window['windowId'], 'bounds': {'windowState': state}})
             await session.detach()
         except Exception as error:
-            log.info('could not minimize the window: %s', type(error).__name__)
+            log.info('could not change the window: %s', type(error).__name__)
 
     async def _bring_up(self):
         if self.hidden:
@@ -221,6 +231,8 @@ class ResidentBrowser:
             await self._tend()
             if self.state == 'setup':
                 raise RuntimeError(f'{self.site.name} setup is still running.')
+            if self.state == 'blocked':
+                raise RuntimeError(f'{self.site.name} keeps asking for a human check and cannot take calls now.')
             if self.state == 'signin' or not self._alive():
                 raise RuntimeError(f'{self.site.name} needs you to sign in. Run the setup again.')
             self.voice = voice
@@ -235,6 +247,7 @@ class ResidentBrowser:
                 self.checked = 0.0  # have keep() look at the page right away
             if self._alive():
                 try:
+                    await self._minimize()
                     await self._load()
                 except Exception:
                     await self._shut()  # keep() opens a fresh one
@@ -278,6 +291,7 @@ class PageVoice:
         await self.page.evaluate('() => window.lucyDotAudio.arm()')
         self.started = True
         await start.click()
+        await self.browser._minimize()
         await wait_for(self.site.end, self.page)
         await self.page.wait_for_function('window.lucyDotAudio?.microphoneOpened()')
         self.ready = True

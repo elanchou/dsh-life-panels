@@ -24,6 +24,7 @@ from pytgcalls.types.raw import AudioParameters
 from dot_voice import Dot
 from muse_voice import Muse, speech
 from page_voice import PageVoice, ResidentBrowser
+from plain_chrome import VisitedBrowser
 
 
 def load_env(path: Path) -> None:
@@ -74,7 +75,7 @@ app = Client(
 )
 call_py = PyTgCalls(app)
 sessions: dict[int, 'CallSession'] = {}
-page_browser = ResidentBrowser(Dot() if os.environ.get('INCOMING_VOICE') == 'dot' else Muse())
+page_browser = VisitedBrowser(Dot()) if os.environ.get('INCOMING_VOICE') == 'dot' else ResidentBrowser(Muse())
 
 
 async def bridge(path: str, body: dict) -> dict:

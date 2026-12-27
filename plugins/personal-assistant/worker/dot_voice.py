@@ -1,16 +1,18 @@
 """ChatGPT Dot as the voice of a Telegram call: which page, which buttons, and the one-time sign-in."""
 
 import asyncio
+import json
 import os
 import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from page_voice import open_for_setup
+from plain_chrome import PlainChrome, Visit, left_alone
 
 HERE = Path(__file__).parent
-DOT_HOME = 'https://chatgpt.com/dots/home'
+ORIGIN = 'https://chatgpt.com'
+DOTS = '/dots/'
 START = re.compile(
     r'^(start (?:a )?(?:voice )?call|call your dot|call|开始(?:语音)?通话|開始(?:語音)?通話|打电话|呼叫|给.{1,32}打电话)$',
     re.I,
@@ -19,8 +21,7 @@ END = re.compile(r'^(hang up|end (?:voice )?call|挂断(?:通话)?|掛斷(?:通�
 
 
 def is_dot_url(value):
-    url = urlsplit(value)
-    return url.scheme == 'https' and url.netloc == 'chatgpt.com' and url.path.startswith('/dots/')
+    return value.startswith(ORIGIN + DOTS)
 
 
 async def control(page, label):
@@ -33,8 +34,9 @@ class Dot:
     profile = HERE / 'dot-chrome'
     target = HERE / 'dot-url'
     setup_pid = HERE / 'dot-setup.pid'
-    browser_options = {'locale': 'en-US'}
-    url = DOT_HOME
+
+    def __init__(self):
+        self.url = f'{ORIGIN}{DOTS}home'
 
     def load(self):
         if not self.target.is_file():
@@ -44,7 +46,8 @@ class Dot:
             raise RuntimeError('Dot setup must select a chatgpt.com/dots page.')
 
     def script(self):
-        return (HERE / 'dot_audio.js').read_text(encoding='utf-8')
+        site = json.dumps({'origin': ORIGIN, 'path': DOTS})
+        return '{ const LUCY_SITE = %s;\n%s\n}' % (site, (HERE / 'dot_audio.js').read_text(encoding='utf-8'))
 
     def owns(self, url):
         return is_dot_url(url)
@@ -56,38 +59,45 @@ class Dot:
         return await control(page, END) if is_dot_url(page.url) else None
 
 
-async def setup():
-    from playwright.async_api import Error, async_playwright
+async def setup(chrome=None):
+    from playwright.async_api import Error
 
     dot = Dot()
+    chrome = chrome or PlainChrome(dot.profile)
     dot.setup_pid.write_text(str(os.getpid()))
     try:
-        async with async_playwright() as playwright:
-            context = await open_for_setup(playwright, dot)
+        for _ in range(10):  # the gateway lets go of this profile within seconds of seeing the pid file
+            if not await chrome.left_behind():
+                break
+            await asyncio.sleep(1)
+        await chrome.start(dot.url)
+        print('Sign in in Chrome and open the Dot you want to talk to.', flush=True)
+        seen = None
+        while True:
+            await asyncio.sleep(1)
+            tabs, before = await chrome.tabs(), seen
+            seen = tabs
+            if not tabs:
+                raise RuntimeError('The Chrome window was closed before a Dot was selected.')
+            if not left_alone(tabs, before, dot):
+                continue
+            visit = Visit(chrome, dot)
             try:
-                page = context.pages[0] if context.pages else await context.new_page()
-                await page.bring_to_front()
-                await page.goto(DOT_HOME, wait_until='domcontentloaded')
-                print('Sign in in Chrome and open the Dot you want to talk to.', flush=True)
-                while True:
-                    for tab in context.pages:
-                        if tab.is_closed():
-                            continue
-                        try:
-                            ready = await dot.start(tab)
-                        except Error:
-                            continue
-                        if ready:
-                            # Save the chosen path only. Login and cookies stay in the Chrome profile.
-                            dot.target.write_text('https://chatgpt.com' + urlsplit(tab.url).path + '\n', encoding='utf-8')
-                            print('Dot ready.', flush=True)
-                            return
-                    if not context.pages:
-                        raise RuntimeError('The Chrome window was closed before a Dot was selected.')
-                    await asyncio.sleep(1)
+                await visit.enter()
+                page = await visit.page(2)
+                path = page and urlsplit(page.url).path
+            except Error:
+                continue
             finally:
-                await context.close()
+                await visit.leave()
+            if path:
+                # Save the chosen path only. Login and cookies stay in the Chrome profile.
+                dot.target.write_text(f'{ORIGIN}{path}\n', encoding='utf-8')
+                print('Dot ready.', flush=True)
+                return
+            await asyncio.sleep(5)
     finally:
+        await chrome.quit()
         dot.setup_pid.unlink(missing_ok=True)
 
 

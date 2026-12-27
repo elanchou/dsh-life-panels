@@ -52,8 +52,11 @@ test('once signed in nothing is asked until the sign-in expires', async () => {
   assert.match(text(signedIn), /已登录，在后台运行/);
   assert.match(text(signedIn), /和 Muse 通话[\s\S]*你打来的[\s\S]*未接听/);
   const expired = await show({ ready: true, state: 'signin' });
-  assert.match(text(expired), /登录已过期/);
+  assert.match(text(expired), /需要你登录或通过验证/);
   assert.ok(button(expired, '重新登录'));
+  const blocked = await show({ voice: 'dot', ready: true, state: 'blocked' });
+  assert.match(text(blocked), /每次接通前都要求真人验证/);
+  assert.doesNotMatch(text(blocked), /已登录/);
   assert.match(text(await show({ voice: 'dot', ready: false, state: '' })), /登录 ChatGPT，打开你的 Dot/);
 });
 

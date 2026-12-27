@@ -15,9 +15,10 @@ window.__ModuleLoader__.load({
       en: {
         panel: 'Voice calls', tab: 'Voice calls', title: 'Voice calls', subtitle: 'Call your second Telegram account and talk to {voice}.',
         pg_setup_muse: 'Set up Muse', pg_setup_dot: 'Set up Dot', pg_again: 'Sign in again', pg_fail: 'Setup did not finish',
-        pg_open_muse: 'Follow the two steps at the top of the Chrome window', pg_open_dot: 'Sign in and open your Dot in the Chrome window',
+        pg_open_muse: 'Follow the two steps at the top of the Chrome window', pg_open_dot: 'In the Chrome window, pass the check, sign in and open your Dot',
         pg_todo_muse: 'Needed once: sign in to Muse, then press its call button and its hang-up button.', pg_todo_dot: 'Needed once: sign in to ChatGPT and open your Dot.',
-        pg_ready: 'Signed in.', pg_hidden: 'Signed in. Runs in the background, no window needed.', pg_window: 'Signed in. This site does not work without a window, so one is kept minimized.', pg_signin: 'The sign-in has expired. Sign in again in the Chrome window, or press the button.',
+        pg_ready: 'Signed in.', pg_hidden: 'Signed in. Runs in the background, no window needed.', pg_window: 'Signed in. This site does not work without a window, so one is kept minimized.', pg_signin: 'The page needs you to sign in or pass its check. Do it in the Chrome window and stay on the page with the call button, or press the button here.',
+        pg_blocked: 'The page asks for a human check every time a call is about to use it, so it cannot take calls now. Switch to Muse in the settings, or press the button later.',
         online: 'Online', offline: 'Offline', starting: 'Starting', incoming: 'You called', outgoing: 'Called you',
         calls_active: 'On the line', calls_none: 'No call right now.', events: 'Activity', noEvents: 'Nothing yet.',
         gateway: 'Telegram gateway', autoOff: 'Auto start is off in the settings.',
@@ -31,9 +32,10 @@ window.__ModuleLoader__.load({
       zh: {
         panel: '语音通话', tab: '语音通话', title: '语音通话', subtitle: '在 Telegram 给你的小号打电话，就能和 {voice} 通话。',
         pg_setup_muse: '设置 Muse', pg_setup_dot: '设置 Dot', pg_again: '重新登录', pg_fail: '设置没有完成',
-        pg_open_muse: '按 Chrome 窗口顶部的提示点两下', pg_open_dot: '在 Chrome 窗口里登录并打开你的 Dot',
+        pg_open_muse: '按 Chrome 窗口顶部的提示点两下', pg_open_dot: '在 Chrome 窗口里通过验证、登录，再打开你的 Dot',
         pg_todo_muse: '只需一次：登录 Muse，然后各点一下网页上的拨号和挂断按钮。', pg_todo_dot: '只需一次：登录 ChatGPT，打开你的 Dot。',
-        pg_ready: '已登录。', pg_hidden: '已登录，在后台运行，不用开着窗口。', pg_window: '已登录。这个网站不接受隐藏运行，所以留了一个最小化的窗口。', pg_signin: '登录已过期。请在弹出的 Chrome 窗口里登录，或点按钮重新登录。',
+        pg_ready: '已登录。', pg_hidden: '已登录，在后台运行，不用开着窗口。', pg_window: '已登录。这个网站不接受隐藏运行，所以留了一个最小化的窗口。', pg_signin: '网页需要你登录或通过验证。请在弹出的 Chrome 窗口里完成，然后停在能打电话的那一页，或点按钮重来。',
+        pg_blocked: '网页每次接通前都要求真人验证，现在接不了电话。可以先在设置里换成 Muse，或者晚点再点按钮重试。',
         online: '在线', offline: '离线', starting: '启动中', incoming: '你打来的', outgoing: '打给你的',
         calls_active: '正在通话', calls_none: '现在没有通话。', events: '动态', noEvents: '暂无动态。',
         gateway: 'Telegram 网关', autoOff: '设置里关闭了自动启动。',
@@ -247,8 +249,9 @@ window.__ModuleLoader__.load({
         } catch (e) { setOpened(false); setError(String(e && e.message || e)); }
       };
       const busy = opened || page.running;
-      const problem = error || page.error || (page.state === 'signin' ? t('pg_signin') : '');
-      const fine = page.ready && page.state !== 'signin';
+      const stuck = ['signin', 'blocked'].includes(page.state);
+      const problem = error || page.error || (stuck ? t('pg_' + page.state) : '');
+      const fine = page.ready && !stuck;
       const said = t(['hidden', 'window'].includes(page.state) ? 'pg_' + page.state : 'pg_ready');
       return h('div', { className: 'lkt-actions', style: { flexWrap: 'wrap' } },
         h('button', { className: fine ? 'lkt-btn' : 'lkt-call', style: fine ? { opacity: 1 } : null, disabled: busy, onClick: press }, t(page.ready ? 'pg_again' : 'pg_setup_' + page.voice)),
